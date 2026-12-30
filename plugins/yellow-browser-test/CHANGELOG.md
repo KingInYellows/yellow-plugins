@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.1.16
+
+### Patch Changes
+
+- [#2264](https://github.com/KingInYellows/yellow-plugins/pull/2264)
+  [`709e772`](https://github.com/KingInYellows/yellow-plugins/commit/709e77215ccf67ee9bef54fc655cffc10eddf01e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Name the guard
+  directory when it prevents recovery of a dead issue filing lock.
+
+- [#2211](https://github.com/KingInYellows/yellow-plugins/pull/2211)
+  [`856137b`](https://github.com/KingInYellows/yellow-plugins/commit/856137b305c308c09486fbdc572fb61a22b7321d)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify browser
+  discovery and test safeguards. Read project files without starting the server
+  during discovery. Keep existing servers running and preserve the navigation,
+  form and exploration limits.
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2228](https://github.com/KingInYellows/yellow-plugins/pull/2228)
+  [`8a93076`](https://github.com/KingInYellows/yellow-plugins/commit/8a93076f963c70a2fc96b0475bda19bd62e15891)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-browser-test descriptions and lead with the task that selects each
+  entry. Distinguish the structured browser suite from exploration, setup and
+  reports.
+
 ## 1.1.15
 
 ### Patch Changes

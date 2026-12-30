@@ -1,5 +1,69 @@
 # yellow-goal
 
+## 0.5.3
+
+### Patch Changes
+
+- [#2293](https://github.com/KingInYellows/yellow-plugins/pull/2293)
+  [`73e9db7`](https://github.com/KingInYellows/yellow-plugins/commit/73e9db73701212456bc291f1cb882f993d996dd4)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Enforce the
+  target-bound budget when a spend status contains only Unicode whitespace, even
+  when the engine splits a character across writes.
+
+- [#2323](https://github.com/KingInYellows/yellow-plugins/pull/2323)
+  [`0c30d65`](https://github.com/KingInYellows/yellow-plugins/commit/0c30d650f3c208e7f6a5278eb50da692386713a3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Group Goal CLI
+  error redaction, diagnostics and exit codes in one helper.
+
+- [#2181](https://github.com/KingInYellows/yellow-plugins/pull/2181)
+  [`4939c6b`](https://github.com/KingInYellows/yellow-plugins/commit/4939c6bd4cd8bd788fc23f974987b5ec73ecaa2a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Fix the
+  remaining error-reporting gaps for approved goal runs.
+  - An engine message that is too long to check for credentials is withheld. It
+    was cut first, which could leave the first words of a credential in the
+    report.
+  - A run that could not be started no longer says that the approval may be
+    used. A failed attempt to stop a running engine no longer says that the
+    engine could not be executed, and an unexpected error after the start no
+    longer hides that the approval may be used.
+  - The spend watch ignores lookalike types such as `run. spend`, and it treats
+    a spend record that is not valid UTF-8 as a spend of unknown cost.
+  - Engine messages can no longer contain the `---` that ends a quoted block.
+
+- [#2294](https://github.com/KingInYellows/yellow-plugins/pull/2294)
+  [`19793cd`](https://github.com/KingInYellows/yellow-plugins/commit/19793cd9f498b6e6d86bcd357767ec2f884e8727)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Treat unknown
+  target-bound spend statuses as unmetered and request a stop, including when a
+  blank character follows `success`. Only exact failure labels from the pinned
+  engine may exceed the cap. Count a damaged or oversized spend even when its
+  event type contains JSON Unicode escapes. Ignore an escaped quote in a longer
+  field name so it cannot cause a false stop.
+
+  Keep the ledger warning for a partial scratch-run event, a missing terminal
+  stream or an unknown error code. Preserve a genuine refusal with an empty
+  optional v2 approval ID and omit the ID. Reject an unknown scratch-run spend
+  status, a success without a reported cost or a verification result after a
+  failed worker. Preserve a contradictory summary's protocol error if the
+  operator cancels before the process closes.
+
+- [#2255](https://github.com/KingInYellows/yellow-plugins/pull/2255)
+  [`0f7eb93`](https://github.com/KingInYellows/yellow-plugins/commit/0f7eb938c12edcb7cd2d7c9ba1dcb0ee93f01af0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Redact
+  unexpected run and spawn diagnostics, keep the original error for local
+  debugging and escape report delimiters without changing decoded CLI results.
+
+- [#2293](https://github.com/KingInYellows/yellow-plugins/pull/2293)
+  [`73e9db7`](https://github.com/KingInYellows/yellow-plugins/commit/73e9db73701212456bc291f1cb882f993d996dd4)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep
+  supervising a running engine when a stop signal fails. Preserve the first
+  error, cancellation cause and final stderr summary while watching spend and
+  retaining scratch files until the engine exits.
+
+- [#2275](https://github.com/KingInYellows/yellow-plugins/pull/2275)
+  [`d3d5e28`](https://github.com/KingInYellows/yellow-plugins/commit/d3d5e284e4cf68ce2c3b807245903331639415be)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Document all
+  three copies of the shared sibling plugin lookup.
+
 ## 0.5.2
 
 ### Patch Changes

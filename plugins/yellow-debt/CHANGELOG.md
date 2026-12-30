@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.9.10
+
+### Patch Changes
+
+- [#2209](https://github.com/KingInYellows/yellow-plugins/pull/2209)
+  [`36767a9`](https://github.com/KingInYellows/yellow-plugins/commit/36767a9f139b3ca4b78849c27957705b5ba5ea59)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify debt
+  scanner evidence and synthesis rules. Keep credential values out of evidence.
+  Validate todo names and use only findings that passed both filters.
+
+- [#2265](https://github.com/KingInYellows/yellow-plugins/pull/2265)
+  [`c89a3c2`](https://github.com/KingInYellows/yellow-plugins/commit/c89a3c2840b4e757969ee377d69b6e38788ad126)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Exercise the
+  audit synthesizer's delete block when a pending todo cannot be restored and
+  verify that the recovery path survives.
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2225](https://github.com/KingInYellows/yellow-plugins/pull/2225)
+  [`9780796`](https://github.com/KingInYellows/yellow-plugins/commit/9780796fea59bdf7556807cb9d33acdea4c081ba)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-debt descriptions and lead with the task that selects each entry.
+  Distinguish a new debt audit from reviewing, exporting or fixing existing
+  findings.
+
 ## 1.9.9
 
 ### Patch Changes

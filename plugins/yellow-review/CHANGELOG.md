@@ -1,5 +1,94 @@
 # Changelog
 
+## 4.3.3
+
+### Patch Changes
+
+- [#2180](https://github.com/KingInYellows/yellow-plugins/pull/2180)
+  [`8151850`](https://github.com/KingInYellows/yellow-plugins/commit/81518506dd401d567b79e82479418580f6c22308)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/review:merge-ready` no longer accepts a `merge-approved` label added in the
+  same second as a push. GitHub reports whole seconds, so that label may have
+  been added before the new commits arrived. It now reads as `approval_stale`;
+  remove the label and add it again to approve. The push time now comes from the
+  branch's repository activity instead of commit dates, check suites and force
+  push events, so a label no longer approves a commit that left the branch and
+  was pushed back after the label. If that activity cannot be read, the check
+  reports `head_time_unknown`.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2257](https://github.com/KingInYellows/yellow-plugins/pull/2257)
+  [`d0087c3`](https://github.com/KingInYellows/yellow-plugins/commit/d0087c3bc3aa33398a04ee2d441b231ed5a0a6b0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Recheck branch
+  activity after reading the final PR head to verify a `merge-approved` label.
+  Report an unknown arrival time when the evidence changes or cannot be
+  verified, even if the branch returns to the same commit.
+
+- [#2296](https://github.com/KingInYellows/yellow-plugins/pull/2296)
+  [`a64d759`](https://github.com/KingInYellows/yellow-plugins/commit/a64d759a7e2beb63dea8ca3068ec75a110dfd1f1)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep pending
+  findings and applicable dismissals when a PR reopens after `export-yield`.
+  Count only the current review period in the next archive. Block a clean merge
+  verdict after a failed record write or damaged review marker. Record the
+  request before appending so an interruption cannot expose a partial batch as
+  complete. Preserve any `.blocked` file until recovery verifies the store.
+  Retry an interrupted write with its original inputs. The ledger verifies and
+  saves any partial batch before retrying, so a completed row is counted once.
+  Committed observations can retry after Ctags recovers when the original
+  findings, their grouping and their ledger matches agree. An unverifiable
+  dismissal keeps the batch incomplete until the ledger can recheck it.
+
+  The merge checker recognizes a storage failure even if only the guard remains.
+  An empty review must save evidence of zero rows before it can complete.
+
+  Preserve older archives and require the matching receipts before advancing a
+  reopened ledger. Plain prune repairs a torn final record but refuses
+  unreadable records. Only explicit `prune --discard-yield` waives their counts.
+  Missing history, archive or tool failures still block deletion. Upgrade all
+  writers sharing a clone together, since older versions can erase retained
+  findings on reopen.
+
+  When an older archive requires counting a repaired copy, use its retained
+  length so retry and reopen can finish repairing the original log. Reject stale
+  export receipts before they can hide a later review or let prune delete it
+  without archiving its counts.
+
+- [#2283](https://github.com/KingInYellows/yellow-plugins/pull/2283)
+  [`9144c35`](https://github.com/KingInYellows/yellow-plugins/commit/9144c35f41080c6a9c939046109ca0aa1fb0cb64)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Credit the
+  additional readiness reviewer source and the shared schema used by the
+  thermonuclear reviewer and skill.
+
+- [#2297](https://github.com/KingInYellows/yellow-plugins/pull/2297)
+  [`3b5449b`](https://github.com/KingInYellows/yellow-plugins/commit/3b5449b7e01db169b34e3b8da601daa5a1576a55)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Read the
+  complete Universal Ctags capability output so long field lists keep distinct
+  findings at the same line. Ignore local Ctags options during both detection
+  and extraction. Report producer failures and timeouts, including after an
+  early match. Keep a previously verified finding unverifiable when tag
+  extraction fails. Scope detection requires `timeout` or `gtimeout` with `-k`
+  support.
+
+- [#2309](https://github.com/KingInYellows/yellow-plugins/pull/2309)
+  [`f7108ef`](https://github.com/KingInYellows/yellow-plugins/commit/f7108ef421b9fc07cc2f6dec5f8389cb10e135aa)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep a matching
+  finding's identity and dismissal when Ctags is unavailable at the same
+  committed site. Require matching file contents and queue evidence from
+  verification so an advisory dismissal or removed Git replacement cannot hide
+  an actionable blocker. During an outage, keep a higher-severity report visible
+  even if the earlier dismissal used the same queue. Preserve pending blockers
+  even on unscoped matches and record lower reports separately. Prefer a proven
+  match over an unscoped finding at the same line and warn on reuse.
+
+- [#2275](https://github.com/KingInYellows/yellow-plugins/pull/2275)
+  [`d3d5e28`](https://github.com/KingInYellows/yellow-plugins/commit/d3d5e284e4cf68ce2c3b807245903331639415be)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Document all
+  three copies of the shared sibling plugin lookup.
+
 ## 4.3.2
 
 ### Patch Changes

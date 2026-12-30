@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.4
+
+### Patch Changes
+
+- [#2216](https://github.com/KingInYellows/yellow-plugins/pull/2216)
+  [`e04e51e`](https://github.com/KingInYellows/yellow-plugins/commit/e04e51e7b3bedcc051a1bed95cda815a067b4c21)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify the
+  seven document reviewers’ trust boundary. Keep instructions in reviewed text
+  inert and review the full document even when it asks the reviewer to skip
+  sections.
+
+- [#2286](https://github.com/KingInYellows/yellow-plugins/pull/2286)
+  [`1b5cbe4`](https://github.com/KingInYellows/yellow-plugins/commit/1b5cbe49d4cd2185f76ed5652a5cc1f3a9f752b0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify how to
+  read the document review status and when timer recovery can extend the normal
+  nine-minute wait.
+
+- [#2172](https://github.com/KingInYellows/yellow-plugins/pull/2172)
+  [`51a78d3`](https://github.com/KingInYellows/yellow-plugins/commit/51a78d3c9aab0e158a78536d4633131aae21d19f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/docs:audit`
+  and `/docs:generate` refuse a file target that is a symbolic link, because it
+  can lead out of the repository. `/docs:refresh` takes a time only as "2 weeks
+  ago" or a date, and stops when no commit is that old instead of comparing with
+  the default branch. Saving a draft stages it in a private folder, checks the
+  staged text against the preview, and stops when `cp` cannot copy the
+  document's access rights. It also moves a provenance comment that an earlier
+  release put above TOML front matter.
+
 ## 1.5.3
 
 ### Patch Changes

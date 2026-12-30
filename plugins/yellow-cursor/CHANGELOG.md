@@ -1,5 +1,59 @@
 # yellow-cursor
 
+## 0.3.1
+
+### Patch Changes
+
+- [#2214](https://github.com/KingInYellows/yellow-plugins/pull/2214)
+  [`b137ea1`](https://github.com/KingInYellows/yellow-plugins/commit/b137ea158af0172a4d7ae961db811a66dc490fdc)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify reuse
+  of the Cursor launch key. Carry the key returned by the plan through the
+  confirmed launch and every retry of the same attempt.
+
+- [#2272](https://github.com/KingInYellows/yellow-plugins/pull/2272)
+  [`855cc1d`](https://github.com/KingInYellows/yellow-plugins/commit/855cc1d867b505fd10b0144e1c03cdac240d6810)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refuse
+  unverifiable Cursor retries and explain how to reconcile older drafts. Reject
+  redacted keys, separate diagnostics from response data, and distinguish usage
+  errors from sends that may have reached Cursor.
+
+- [#2295](https://github.com/KingInYellows/yellow-plugins/pull/2295)
+  [`07669e7`](https://github.com/KingInYellows/yellow-plugins/commit/07669e73173f62d6b95f9045a74be9fbc7dbd390)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Prevent
+  concurrent Cursor sends even when two callers both appear to create the draft
+  lock. Keep uncertain sends available for reconciliation after a later refusal
+  or a local state failure. Check the original key before retrying and report
+  invalid arguments as usage errors.
+
+- [#2201](https://github.com/KingInYellows/yellow-plugins/pull/2201)
+  [`3a343ae`](https://github.com/KingInYellows/yellow-plugins/commit/3a343ae9d22c0e0e5c93eec5cceacb175990328e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Make retries
+  safer. `/cursor:follow-up` refuses a retry with another prompt or agent ID,
+  `/cursor:delegate` says when a launch ended without a result, and two Devin
+  comment calls at once no longer post the comment twice.
+
+- [#2196](https://github.com/KingInYellows/yellow-plugins/pull/2196)
+  [`a6554a9`](https://github.com/KingInYellows/yellow-plugins/commit/a6554a9664c7c20c7f351f66f9fc5ffd21e52792)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/devin:message`, `/devin:review-prs`, `/cursor:delegate` and
+  `/cursor:follow-up` pass the message or prompt through a file. Pasted text and
+  review findings no longer go through shell source, and the send steps no
+  longer read variables from an earlier Bash call, which were empty. After an
+  uncertain send to Devin the commands ask before sending again. A Cursor launch
+  is refused unless its key, options and prompt match the dry run.
+
+- [#2272](https://github.com/KingInYellows/yellow-plugins/pull/2272)
+  [`855cc1d`](https://github.com/KingInYellows/yellow-plugins/commit/855cc1d867b505fd10b0144e1c03cdac240d6810)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Lock each
+  Cursor draft through key selection, sending and cleanup so two overlapping
+  follow-ups cannot send the same prompt under different keys.
+
+- [#2224](https://github.com/KingInYellows/yellow-plugins/pull/2224)
+  [`e813a5f`](https://github.com/KingInYellows/yellow-plugins/commit/e813a5ff0a16d5983ae3d0da9c4b179e95fb138a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-cursor descriptions and lead with the task that selects each entry.
+  Separate a confirmed new launch from follow-ups, run status and artifacts.
+
 ## 0.3.0
 
 ### Minor Changes

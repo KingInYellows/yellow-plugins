@@ -1,5 +1,57 @@
 # Changelog
 
+## 4.2.14
+
+### Patch Changes
+
+- [#2220](https://github.com/KingInYellows/yellow-plugins/pull/2220)
+  [`39bd3dc`](https://github.com/KingInYellows/yellow-plugins/commit/39bd3dccaaa70ce6eb84d74577c16fb0b1dcf654)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify stash
+  restoration on each fix exit. Restore the Step 5 stash on exit unless a later
+  step explicitly requires keeping it. Leave unrelated stashes alone.
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2266](https://github.com/KingInYellows/yellow-plugins/pull/2266)
+  [`0637ecd`](https://github.com/KingInYellows/yellow-plugins/commit/0637ecdfd51b00eca26c800fd081f44f567f6355)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Test that a
+  failed Graphite submission keeps the local commit and a hook that changes the
+  approved fix blocks GitHub submission.
+
+- [#2229](https://github.com/KingInYellows/yellow-plugins/pull/2229)
+  [`59ec054`](https://github.com/KingInYellows/yellow-plugins/commit/59ec0547fc3a67ba6c4ad8f3871eab1891166abf)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-semgrep descriptions and lead with the task that selects each entry.
+  Separate one finding by ID from batch work, status and scan requests.
+
+- [#2270](https://github.com/KingInYellows/yellow-plugins/pull/2270)
+  [`c6216fc`](https://github.com/KingInYellows/yellow-plugins/commit/c6216fcfc557ce5e863097124449a97bd6adf4b4)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Warn about
+  shared stashes when a dirty target blocks a fix. Document how to check for an
+  earlier restore and recover by object ID.
+
 ## 4.2.13
 
 ### Patch Changes

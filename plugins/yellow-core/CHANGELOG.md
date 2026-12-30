@@ -1,5 +1,167 @@
 # Changelog
 
+## 3.2.0
+
+### Minor Changes
+
+- [#2302](https://github.com/KingInYellows/yellow-plugins/pull/2302)
+  [`108008f`](https://github.com/KingInYellows/yellow-plugins/commit/108008f991f8e8acdf9091ad2279d419dd77212f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Add a manual
+  check for the branch, approved commit ID and Linear line in a draft or
+  existing commit. It catches an unexpected link after an explicit `none` and
+  misplaced resume trailers without changing the checkout. It also refuses
+  redirected Git object stores, checks shortcut references after malformed or
+  interrupted links and detects HTML examples that start in prose or span lines.
+  A closing tag inside a quoted attribute cannot expose an approved line.
+
+- [#2251](https://github.com/KingInYellows/yellow-plugins/pull/2251)
+  [`c449cc8`](https://github.com/KingInYellows/yellow-plugins/commit/c449cc8ef40b4f22d6940a60702e82f41c92a4c2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Add an offline
+  worktree helper for local delegation. It previews selected unfinished files,
+  captures them on top of local HEAD, and preserves a worker-only patch and
+  recovery record for host review.
+
+- [#2252](https://github.com/KingInYellows/yellow-plugins/pull/2252)
+  [`79f82ed`](https://github.com/KingInYellows/yellow-plugins/commit/79f82ed136e72cbb8f36e2ea66b70d16942e6283)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Preview a local
+  delegation from chat or a plan in Claude Code and Codex. Choose the recipient
+  and mode for this task without launching a worker or contacting Linear.
+
+### Patch Changes
+
+- [#2310](https://github.com/KingInYellows/yellow-plugins/pull/2310)
+  [`10ad1b1`](https://github.com/KingInYellows/yellow-plugins/commit/10ad1b14d0c46e7e55bfbe1e07f9cc9c9b625639)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The manual
+  submit check now stops when an approved Linear directive falls inside an open
+  HTML `<code>` example in a draft or saved commit.
+
+- [#2207](https://github.com/KingInYellows/yellow-plugins/pull/2207)
+  [`fe7efe2`](https://github.com/KingInYellows/yellow-plugins/commit/fe7efe29b38e15c8234ab0499ebbcadb38ba5379)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify
+  planning, research, review and setup instructions. Keep research parallel,
+  preserve the untrusted-input fences and require approval before writes and
+  destructive actions where the workflow calls for it.
+
+- [#2171](https://github.com/KingInYellows/yellow-plugins/pull/2171)
+  [`6e07c43`](https://github.com/KingInYellows/yellow-plugins/commit/6e07c435987ee2d43b5b8f70443da1b03951fa67)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The Codex
+  rescue in `/flow:work` checks the edited files again before it undoes an edit,
+  so an undo can't follow a new link out of the worktree. A file that was
+  deleted or created after Codex ran now counts as a changed target, which
+  offers a new rescue. A path with a line break is refused, and a `TMPDIR` that
+  does not exist gets a clear error.
+
+- [#2171](https://github.com/KingInYellows/yellow-plugins/pull/2171)
+  [`6e07c43`](https://github.com/KingInYellows/yellow-plugins/commit/6e07c435987ee2d43b5b8f70443da1b03951fa67)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  no longer gives up on a branch when a read of GitHub, the remote or the
+  provider fails right before a commit: nothing is recorded, and the check runs
+  once more. A stop that is recorded while Git can't be read now says what could
+  not be read, and the tree counts as unfinished until the new files can be
+  listed. A remote that uses an SSH alias of another host is no longer taken for
+  the repository of the pull requests. New files of a fix that was never
+  committed or stopped now keep the tree unfinished at the end.
+
+- [#2300](https://github.com/KingInYellows/yellow-plugins/pull/2300)
+  [`e00061b`](https://github.com/KingInYellows/yellow-plugins/commit/e00061b574f402dbfef79fa2a1d229a304cb4f6e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep unmarked
+  review notes and fenced examples intact on a rerun of `/flow:work`, including
+  headings in lists and examples after table-like prose. The preview reports how
+  to mark or keep the old section. Publication checks the PR and branch again
+  and uses the verified PR URL even if the default repository changes.
+
+- [#2299](https://github.com/KingInYellows/yellow-plugins/pull/2299)
+  [`cd1d37e`](https://github.com/KingInYellows/yellow-plugins/commit/cd1d37e3cee784f90b3b4a1b03d6c98a699d4428)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Read standard
+  and legacy `Flow-Work-Step` trailers when Git uses custom separators. Stop if
+  local Graphite metadata contradicts the inferred base. Allow a host in
+  `--repo` and check the resolved repository before listing PRs. Stop on
+  checkout changes or incomplete or inconsistent PR evidence.
+
+- [#2190](https://github.com/KingInYellows/yellow-plugins/pull/2190)
+  [`202e981`](https://github.com/KingInYellows/yellow-plugins/commit/202e9810bd31e285d875ea8ea58ffe8e16bee3b0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  now tracks its steps only in the plan file's own checkboxes. It used to ask
+  for Claude Code's task-list tools as well, which current models are not
+  offered by default. Each step is announced when it starts ("Step 2 of 5") and
+  its box is ticked before the next one starts, so a new session can still
+  resume.
+
+- [#2289](https://github.com/KingInYellows/yellow-plugins/pull/2289)
+  [`4116df3`](https://github.com/KingInYellows/yellow-plugins/commit/4116df349f6072324fd0dad0258f988c0b817933)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Test trailing
+  separators in setup paths and keep linked plugin roots out of the dashboard
+  and statusline helpers.
+
+- [#2182](https://github.com/KingInYellows/yellow-plugins/pull/2182)
+  [`efec238`](https://github.com/KingInYellows/yellow-plugins/commit/efec23896d8d7690775b351f281121ec06ebcdd9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close narrow
+  races in the background locks.
+  - The compound drain and capture locks are released only by the run that holds
+    them. A drain or capture that ran past the stale limit no longer removes the
+    lock of the session that replaced it, and a symlink at a lock path is
+    removed without touching what it points to.
+  - The Morph and ruvector install locks appear with their owner's pid already
+    in them, so a paused installer can't lose its lock or overwrite the next
+    one's.
+  - Clearing a stale Morph install lock leaves it alone when another install has
+    taken it in the meantime.
+
+- [#2170](https://github.com/KingInYellows/yellow-plugins/pull/2170)
+  [`140bd26`](https://github.com/KingInYellows/yellow-plugins/commit/140bd2660178bb87865cd63e8e850899525b69ee)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Temporary files
+  get a random name on macOS too. `mktemp` templates in the Codex and council
+  agents, `/codex:*`, `/council` and the debugging skill now end in their X's;
+  stock macOS used a suffixed template such as `name-XXXXXX.txt` literally, so a
+  second or parallel run would fail or share the file. When a council reviewer
+  cannot write its fenced output file, `/council` now records `ERROR` for it
+  instead of a vote with no evidence behind it.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2137](https://github.com/KingInYellows/yellow-plugins/pull/2137)
+  [`1aedbab`](https://github.com/KingInYellows/yellow-plugins/commit/1aedbab25e225367d0f4a30a8cfc4646797d7f3b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The README now
+  says that, without `perl`, the plugin status time limit only stops the CLI
+  process itself.
+
+- [#2285](https://github.com/KingInYellows/yellow-plugins/pull/2285)
+  [`7b5e587`](https://github.com/KingInYellows/yellow-plugins/commit/7b5e587b40e2f2b25f2133fb38ee34db6038ebba)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Cover project
+  and local install precedence and the fully qualified Skill name in the
+  post-submit review tests.
+
+- [#2261](https://github.com/KingInYellows/yellow-plugins/pull/2261)
+  [`fd9e8d8`](https://github.com/KingInYellows/yellow-plugins/commit/fd9e8d8b8748d27849013aff64683a8290ead786)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - When Git cannot
+  list untracked files as a fix stops, `/flow:review` now reports uncertain
+  ownership on recovery. A later save no longer appears as the fix's work. Retry
+  the missing list before switching stacks. Keep the return to the original
+  branch on hold while uncertain files remain untracked.
+
+- [#2258](https://github.com/KingInYellows/yellow-plugins/pull/2258)
+  [`b259da8`](https://github.com/KingInYellows/yellow-plugins/commit/b259da85513c106ecead686647990c79daeb86d3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Protect a newer
+  Stop capture from a delayed writer and refuse to release a staging lock
+  without its recorded identity.
+
+- [#2308](https://github.com/KingInYellows/yellow-plugins/pull/2308)
+  [`d04f5cb`](https://github.com/KingInYellows/yellow-plugins/commit/d04f5cb8be6eda2d2fadf238dd32402d2554260d)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Read completed
+  `/flow:work` steps from the original commits. Local Git replacement refs and
+  trailer aliases can no longer hide a recorded step or add a false one.
+  Preserve valid UTF-8 comment markers and recognize configured trailers in
+  paragraphs that also contain prose.
+
+- [#2260](https://github.com/KingInYellows/yellow-plugins/pull/2260)
+  [`ffd23b0`](https://github.com/KingInYellows/yellow-plugins/commit/ffd23b02fcbca7e03816b294b57c880daebd1327)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refuse to undo
+  a Codex rescue after a switch to another detached commit, even when the files
+  match.
+
 ## 3.1.1
 
 ### Patch Changes

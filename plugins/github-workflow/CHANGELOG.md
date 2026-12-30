@@ -1,5 +1,22 @@
 # github-workflow
 
+## 0.8.1
+
+### Patch Changes
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2301](https://github.com/KingInYellows/yellow-plugins/pull/2301)
+  [`59d7161`](https://github.com/KingInYellows/yellow-plugins/commit/59d71618d561751cf2a7ab178ccc7e9e64f3e9da)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Document the
+  branch and issue arguments for `--linear-line`, including how to omit a line.
+  Explain how to submit existing commits with the GitHub adapter or Graphite
+  settings and when to check resume trailers. The Graphite guide now checks for
+  remote commits missing from the local branch before any restack.
+
 ## 0.8.0
 
 ### Minor Changes

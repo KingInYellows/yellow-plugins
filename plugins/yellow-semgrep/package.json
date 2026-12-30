@@ -1,6 +1,6 @@
 {
   "name": "yellow-semgrep",
-  "version": "4.2.13",
+  "version": "4.2.14",
   "private": true,
   "description": "Semgrep security finding remediation for Claude Code"
 }
