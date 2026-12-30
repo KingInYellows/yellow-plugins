@@ -1042,25 +1042,38 @@ sha16_ref() {
   [ -z "$(find todos -name '.debt-delete.*' -o -name '*.lock')" ]
 }
 
-@test "debt_delete_pending returns 4 when a todo cannot be put back" {
+@test "the synthesizer's delete block returns 4 when a todo cannot be put back" {
+  require_zsh
   require_kislyuk_yq
+  init_repo
   make_todo 001 pending 001-pending-high-one.md
   make_todo 002 pending 002-pending-high-two.md
   digest="$(debt_pending_digest complexity)"
   # Todo 001 is edited just before it is moved, and its name is taken again before
   # the todos are put back.
-  mv() {
-    [ ! -e "$BATS_TEST_TMPDIR/edited" ] || { command mv "$@"; return; }
-    : > "$BATS_TEST_TMPDIR/edited"
-    printf 'note\n' >> todos/debt/001-pending-high-one.md
-    command mv "$@" && printf 'new\n' > todos/debt/001-pending-high-one.md
-  }
-  run debt_delete_pending "$digest" complexity
-  unset -f mv
+  cat > "$BATS_TEST_TMPDIR/mv" <<'MV'
+#!/usr/bin/env bash
+file=todos/debt/001-pending-high-one.md
+if [ "$3" = "$file" ]; then
+  printf 'note\n' >> "$file"
+  "$REAL_MV" "$@" && printf 'new\n' > "$file"
+else
+  exec "$REAL_MV" "$@"
+fi
+MV
+  chmod +x "$BATS_TEST_TMPDIR/mv"
+  extract_block "$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md" 'debt_delete_pending' > "$BATS_TEST_TMPDIR/del.zsh"
+  sed -i.bak "s#'<approved-digest>'#'$digest'#; s#'<category>'#'complexity'#" "$BATS_TEST_TMPDIR/del.zsh"
+  REAL_MV="$(command -v mv)" PATH="$BATS_TEST_TMPDIR:$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
+    run --separate-stderr zsh -f -o noclobber "$BATS_TEST_TMPDIR/del.zsh"
   [ "$status" -eq 4 ]
-  [[ "$output" == *'could not be put back'* && "$output" != *'Nothing was deleted'* ]]
+  [[ "$stderr" == *'could not be put back'* && "$stderr" != *'Nothing was deleted'* ]]
   [ "$(cat todos/debt/001-pending-high-one.md)" = new ]
-  grep -q '^note$' todos/debt/.debt-delete.*/001-pending-high-one.md
+  local held=(todos/debt/.debt-delete.*/001-pending-high-one.md)
+  [ "${#held[@]}" -eq 1 ]
+  [[ "$stderr" == *"Its content is in ${held[0]}"* ]]
+  [[ "$stderr" == *"Move them back from ${held[0]%/*} by hand."* ]]
+  grep -q '^note$' "${held[0]}"
   [ -f todos/debt/002-pending-high-two.md ]
   grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md"
   grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/commands/debt/audit.md"
