@@ -3,7 +3,7 @@
   reason: The create-agent-skills authoring guide requires this exact security heading.
   lineSha256: 28a3b0ad6f86e19590af6879c03fe87d26e62b5544636272af9b2ab22718af20
   locations:
-    plugins/yellow-browser-test/agents/testing/app-discoverer.md:30: 72c91460c9908dfc2190c49fead1833fe6c05e3f6250a6702d23dc59b94b209a
+    plugins/yellow-browser-test/agents/testing/app-discoverer.md:31: cedc4d0a83ebb10bc45ff81a1b34d9c80f92b45f9c1879296e3dcc82e4f3dc57
     plugins/yellow-ci/agents/ci/failure-analyst.md:34: 1a12b98d46268f3f07ca50a80fbc5062b5453946aad0c11e21d6c86fa3f9246e
     plugins/yellow-ci/agents/ci/runner-assignment.md:32: 03325e1210a957021d98daae55cf6ac549ca8fb7e877f59d6fbc18e159f0268f
     plugins/yellow-ci/agents/ci/workflow-optimizer.md:32: bb8e445ff15249a4b354be21dbdf3f5ebd9d02a9fa24b35d5e1d82fecd5206de

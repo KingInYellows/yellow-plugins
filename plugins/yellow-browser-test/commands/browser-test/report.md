@@ -1,6 +1,7 @@
 ---
 name: browser-test:report
-description: "Generate a test report from the most recent results. Use when user says \"generate report\", \"show test results\", \"create test report\", or wants to view or share the results of a previous test run."
+# prettier-ignore
+description: "Generate or share a browser test report from the most recent results."
 argument-hint: ''
 allowed-tools:
   - Bash

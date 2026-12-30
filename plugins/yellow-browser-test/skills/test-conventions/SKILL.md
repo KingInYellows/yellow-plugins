@@ -1,6 +1,7 @@
 ---
 name: test-conventions
-description: "Testing conventions and configuration reference. Use when agents or commands need config schema, severity classification, report templates, or credential rules for browser testing."
+# prettier-ignore
+description: "Use when configuring browser tests, rating findings, writing reports or handling test credentials."
 user-invocable: false
 ---
 

@@ -1,0 +1,90 @@
+{
+  "source": "plugins/yellow-browser-test/commands/browser-test/test.md",
+  "queries": [
+    {
+      "q": "Run the browser test suite across the configured routes in this app.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Verify the checkout UI using the structured browser tests.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Test the app in the browser with our predefined flows after this change.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Run our browser tests for the settings routes only.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Check that the UI works on all the discovered routes with the standard browser suite.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Execute the regular browser test flows for the dashboard.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Rerun route-based browser checks on the app after the navigation refactor.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Please test the UI using the existing suite filtered to /account.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Test the app and tell me if the UI works.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Explore the app freely in a browser and look for bugs outside the scripted paths.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Make a report from the browser results already on disk.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Install agent-browser and discover this project's routes for the first time.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Show me yesterday's browser test results without another run.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Do an exploratory browser session with no predefined test flows.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Initialize browser testing for this web app and find its dev server command.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Create a shareable summary from the last browser run.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Click around the app autonomously and find unexpected issues off the usual routes.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}
