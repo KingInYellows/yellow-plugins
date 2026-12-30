@@ -117,11 +117,13 @@ processing instructions and uppercase declarations can contain brackets without
 creating a link. In an inline CDATA example, GitHub still resolves the
 reference. Use a code span for literal XML.
 
-In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
-in an attribute. The rendered HTML still treats that text as part of the
-attribute. A wrapped attribute can even lose its closing quote when Markdown
-escapes the next line. Check the rendered tag separately and stop if the quote
-is unfinished at that boundary. Use a fenced example to remove the ambiguity.
+Inside a list or quote, remove the container markers before reading a raw
+`<pre>` block. Backticks there remain literal, even around a closing tag. In a
+standalone `<pre>` block, Markdown can resume at the first literal `</pre>` in
+an attribute. The rendered HTML still treats that text as part of the attribute.
+A wrapped attribute can even lose its closing quote when Markdown escapes the
+next line. Check the rendered tag separately and stop if the quote is unfinished
+at that boundary. Use a fenced example to remove the ambiguity.
 
 A fence or a raw block such as `<pre>` can interrupt prose with an unfinished
 inline comment. A comment starting a block instead keeps fence markers literal

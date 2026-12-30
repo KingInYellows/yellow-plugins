@@ -159,7 +159,10 @@ function scanInline(text, tokens, token, last, links) {
   // cannot form a shortcut reference. Inline GFM declarations require
   // an uppercase name followed by whitespace.
   if (token[1]) return;
-  if (token[2]) return skipMarkup(text, tokens, token[2], links.ends);
+  if (token[2]) {
+    skipMarkup(text, tokens, token[2], links.ends);
+    return;
+  }
   const [value] = token;
   if (value[0] === '`' && last.get(value.length) > token.index) {
     tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
@@ -262,6 +265,7 @@ const BLOCK_TAGS = new Set(
 function rawBlock(previous, html, line, paragraph) {
   if (blank(line)) return '';
   if (!acceptsMarkdown(html)) return html === '</pre>' ? 'tag' : '';
+  if (htmlTerminator(line.toLowerCase()) === '</pre>') return 'pre';
   return rawStart(line, paragraph) || previous;
 }
 
@@ -449,10 +453,15 @@ function readExample(state, lines, start) {
   const depth = quoteDepth(quoteMarker(first));
   const opening = blockOpening(state, lines, start, depth);
   state.raw = rawBlock(state.raw, state.html, opening.body, state.paragraph);
+  if (state.raw === 'pre') return readPre(state, lines, start, opening);
   if (state.raw === 'block')
     return readContainer(state, lines, start, opening.quoteDepth, opening.body);
 
   if (opensFence(state, opening)) return start + 1;
+  return readParagraph(state, lines, start, depth);
+}
+
+function readParagraph(state, lines, start, depth) {
   const end = paragraphEnd(lines, start, state, depth);
   const text = paragraphText(lines, start, end, depth);
   // An inline code element can outlive a paragraph, but Markdown still
@@ -467,14 +476,28 @@ function readExample(state, lines, start) {
   return end;
 }
 
-// The Markdown raw block stops on the first line containing </pre>.
-// Inspect those lines together so a soft wrap cannot turn attribute
-// text into a closing tag for the rendered example.
-function rawPreEnd(lines, start) {
-  for (let i = start; i < lines.length; i++) {
-    if (/<\/pre>/i.test(lines[i])) return i + 1;
+// Read a raw pre block through the first literal closing tag, including
+// blank lines. Strip only the enclosing list and quote markers. Wrapped
+// attributes must reach the HTML scanner together.
+function readPre(state, lines, start, opening) {
+  const parts = [opening.body];
+  let end = start + 1;
+  while (end < lines.length && !/<\/pre>/i.test(parts.at(-1))) {
+    const line = literalLine(lines[end], state, opening.quoteDepth);
+    if (line === null) break;
+    parts.push(line);
+    end++;
   }
-  return lines.length;
+  const text = parts.join('\n');
+  if (scanCommentsAndExamples(text)) return null;
+  readExampleText(state, text);
+  // Leaving the container ends the Markdown block. Any unclosed HTML
+  // example still lives in the nested tag stack.
+  if (state.html === '</pre>') {
+    state.html = '';
+    state.raw = '';
+  }
+  return end;
 }
 
 // An outdented quote belongs to a different item, even at the same
@@ -489,8 +512,6 @@ function startsNewBlock(line, depth, column, state) {
 function paragraphEnd(lines, start, state, depth) {
   let end = start + 1;
   if (!acceptsMarkdown(state.html)) return end;
-  if (htmlTerminator(lines[start].toLowerCase()) === '</pre>')
-    return rawPreEnd(lines, start);
   if (blockLine(lines[start], state.paragraph)) return end;
   const column = itemColumn(state);
   while (end < lines.length) {
