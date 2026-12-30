@@ -482,9 +482,11 @@ def tag_reviewed(candidates, reviews):
 
 # --- ci source --------------------------------------------------------------------
 
-def ci_targets(commits, positions, passed, failed, repo, show):
+def ci_targets(commits, positions, passed, failed, repo, between):
     """First-parent commits in (passed, failed], oldest first. Never infer
-    a single bad merge from a missing baseline or a same-SHA rerun."""
+    a single bad merge from a missing baseline or a same-SHA rerun.
+    `between(a, b)` diffs from the first parent: a plain `git show` of a
+    two-parent merge prints a combined diff, which omits what it brought in."""
     if failed not in positions:
         return [], "commit not on this ref's first-parent history"
     if passed not in positions:
@@ -502,14 +504,14 @@ def ci_targets(commits, positions, passed, failed, repo, show):
             "pr_url": pr_url(repo, n),
             "head": c["sha"],
             "base": parent,
-            "hunks_at_head": new_side_hunks(show(c["sha"])),
+            "hunks_at_head": new_side_hunks(between(parent, c["sha"])),
         })
         parent = c["sha"]
     note = "multiple commits since the previous success; inspect all targets" if len(targets) > 1 else None
     return targets, note
 
 
-def ci_candidates(runs, commits, repo, show, branch, since=None, until=None, jobs=None):
+def ci_candidates(runs, commits, repo, between, branch, since=None, until=None, jobs=None):
     """Candidates from Actions runs (the /actions/runs `workflow_runs` shape):
     push runs on `branch` that failed in [since, until] after the same
     workflow's previous decided run passed. A failure with no earlier run in
@@ -539,7 +541,7 @@ def ci_candidates(runs, commits, repo, show, branch, since=None, until=None, job
                 continue
             sha = str(r.get("head_sha") or "")
             passed = str(before.get("head_sha") or "") if before else None
-            targets, note = ci_targets(commits, positions, passed, sha, repo, show)
+            targets, note = ci_targets(commits, positions, passed, sha, repo, between)
             # Keep one job lookup per run. Populate the legacy single-PR
             # fields only if exactly one change separates the two runs.
             single = targets[0] if len(targets) == 1 else {}
@@ -577,7 +579,7 @@ def failed_jobs(payload):
     return out[:10]
 
 
-def harvest_ci(repo, branch, since, until, commits, show, max_pages=20, get=gh_get):
+def harvest_ci(repo, branch, since, until, commits, between, max_pages=20, get=gh_get):
     """(candidates, truncated). Reads push runs on `branch` from
     CI_LOOKBACK_DAYS before --since, so the first failure in range can see
     the run before it, then fetches the failed jobs of each candidate."""
@@ -598,7 +600,7 @@ def harvest_ci(repo, branch, since, until, commits, show, max_pages=20, get=gh_g
             break
     else:
         truncated = True
-    found = ci_candidates(runs, commits, repo, show, branch, since, until)
+    found = ci_candidates(runs, commits, repo, between, branch, since, until)
     for c in found:
         if isinstance(c["run_id"], int):
             c["failed_jobs"] = run_failed_jobs(repo, c["run_id"], get)
@@ -713,7 +715,7 @@ def main(argv=None):
         result["sources"]["ci"] = "skipped: gh not found"
     else:
         try:
-            found, truncated = harvest_ci(repo, branch, a.since, a.until, history[0], history[1])
+            found, truncated = harvest_ci(repo, branch, a.since, a.until, history[0], history[2])
             result["candidates"] += found
             result["sources"]["ci"] = ("truncated: hit the page cap; older runs were not read, "
                                        "narrow --since" if truncated else "ok")
