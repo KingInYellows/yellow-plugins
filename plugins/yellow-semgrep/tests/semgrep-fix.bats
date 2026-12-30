@@ -302,6 +302,30 @@ commit() { fix commit "$PLAN" "$1" 123 python.eval high autofix "${2:-pass}"; }
   [ "$(cat "$CALLS")" = $'gt modify\ngt submit' ]
 }
 
+@test "a failed gt submit leaves the approved commit available for retry" {
+  applied
+  SUBMIT_EXIT=1 run --separate-stderr commit graphite
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'gt submit failed'* ]]
+  [ "$(value committed)" = "$(git rev-parse --short HEAD)" ]
+  [ -z "$(value submitted)" ]
+  [ "$(git rev-parse HEAD^)" = "$BASE" ]
+  [ "$(git show HEAD:src/app.py)" = $'a\nsafe(x)\nb' ]
+  [ "$(cat "$CALLS")" = $'gt modify\ngt submit' ]
+}
+
+@test "GitHub refuses to submit a commit changed by a pre-commit hook" {
+  applied
+  printf '#!/bin/sh\necho hook >> src/app.py\ngit add src/app.py\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  run --separate-stderr commit github
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'not the change that was approved'* ]]
+  [ "$(value committed)" = "$(git rev-parse --short HEAD)" ]
+  [ "$(git show HEAD:src/app.py)" = $'a\nsafe(x)\nb\nhook' ]
+  [ ! -e "$CALLS" ]
+}
+
 @test "commit reports a failed commit, a hook edit and a failed submit" {
   applied
   printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
