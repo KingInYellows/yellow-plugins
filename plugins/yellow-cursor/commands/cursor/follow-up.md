@@ -1,6 +1,7 @@
 ---
 name: cursor:follow-up
-description: "Send a follow-up prompt to an existing Cursor Cloud Agent, confirmed before the billable send. Use when user wants to continue or redirect a Cursor agent that is already running or finished."
+# prettier-ignore
+description: "Continue or redirect an existing Cursor Cloud Agent, running or finished. Confirm before the paid follow-up."
 argument-hint: '--agent-id <id> --prompt <text> [--idempotency-key <key>]'
 allowed-tools:
   - Bash

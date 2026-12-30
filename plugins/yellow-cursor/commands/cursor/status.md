@@ -1,6 +1,7 @@
 ---
 name: cursor:status
-description: 'Check the live status of a Cursor Cloud Agent (and optionally a specific run), reconciling local state against the server. Use when user asks how a Cursor agent is doing, wants to check agent status, or after CURSOR_UNKNOWN_OUTCOME / CURSOR_STATE_CORRUPT.'
+# prettier-ignore
+description: "Check live Cursor agent or run progress and reconcile local state after CURSOR_UNKNOWN_OUTCOME or CURSOR_STATE_CORRUPT."
 argument-hint: '--agent-id <id> [--run-id <id>] [--reconcile]'
 allowed-tools:
   - Bash
