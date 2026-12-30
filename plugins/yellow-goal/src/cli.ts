@@ -433,9 +433,38 @@ function isUsageError(err: unknown): err is Error {
   );
 }
 
+function reportFailure(operation: string, err: unknown): void {
+  const usage = isUsageError(err);
+  const error = {
+    ...(usage
+      ? new GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
+      : toGoalError(err)),
+  };
+  // Even a rejected event may have supplied the run ID before validation failed.
+  for (const field of [
+    'message',
+    'engineVersion',
+    'runId',
+    'terminalStatus',
+    'terminationReason',
+    'gateKind',
+  ] as const) {
+    const value = error[field];
+    if (value !== undefined) error[field] = redactSecrets(value, process.env);
+  }
+  process.stderr.write(
+    usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`
+  );
+  printJson({
+    ok: false,
+    operation: redactSecrets(operation, process.env),
+    error,
+  });
+  process.exitCode = usage ? 2 : 1;
+}
+
 async function main(): Promise<void> {
   const [operation, ...rest] = process.argv.slice(2);
-  const resolvedOperation = operation ?? 'unknown';
 
   if (operation === undefined) {
     process.stderr.write(
@@ -486,39 +515,13 @@ async function main(): Promise<void> {
       result.outcome !== 'verified' &&
       result.outcome !== 'preview'
     ) {
-      printJson({ ok: false, operation: resolvedOperation, ...result });
+      printJson({ ok: false, operation, ...result });
       process.exitCode = 1;
       return;
     }
-    printJson({ ok: true, operation: resolvedOperation, ...result });
+    printJson({ ok: true, operation, ...result });
   } catch (err) {
-    const usage = isUsageError(err);
-    const error = {
-      ...(usage
-        ? new GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
-        : toGoalError(err)),
-    };
-    // Even a rejected event may have supplied the run ID before validation failed.
-    for (const field of [
-      'message',
-      'engineVersion',
-      'runId',
-      'terminalStatus',
-      'terminationReason',
-      'gateKind',
-    ] as const) {
-      const value = error[field];
-      if (value !== undefined) error[field] = redactSecrets(value, process.env);
-    }
-    process.stderr.write(
-      usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`
-    );
-    printJson({
-      ok: false,
-      operation: redactSecrets(resolvedOperation, process.env),
-      error,
-    });
-    process.exitCode = usage ? 2 : 1;
+    reportFailure(operation, err);
   } finally {
     removeSignalForwarding();
   }

@@ -359,9 +359,36 @@ function isUsageError(err) {
         isParseArgsError(err) ||
         (err instanceof errors_js_1.GoalEngineError && err.code === 'GOAL_INVALID_INPUT'));
 }
+function reportFailure(operation, err) {
+    const usage = isUsageError(err);
+    const error = {
+        ...(usage
+            ? new errors_js_1.GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
+            : (0, errors_js_1.toGoalError)(err)),
+    };
+    // Even a rejected event may have supplied the run ID before validation failed.
+    for (const field of [
+        'message',
+        'engineVersion',
+        'runId',
+        'terminalStatus',
+        'terminationReason',
+        'gateKind',
+    ]) {
+        const value = error[field];
+        if (value !== undefined)
+            error[field] = (0, errors_js_1.redactSecrets)(value, process.env);
+    }
+    process.stderr.write(usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`);
+    printJson({
+        ok: false,
+        operation: (0, errors_js_1.redactSecrets)(operation, process.env),
+        error,
+    });
+    process.exitCode = usage ? 2 : 1;
+}
 async function main() {
     const [operation, ...rest] = process.argv.slice(2);
-    const resolvedOperation = operation ?? 'unknown';
     if (operation === undefined) {
         process.stderr.write(`no subcommand given; expected one of: ${KNOWN_OPERATIONS.join(', ')}\n`);
         printJson({
@@ -402,39 +429,14 @@ async function main() {
         if ('outcome' in result &&
             result.outcome !== 'verified' &&
             result.outcome !== 'preview') {
-            printJson({ ok: false, operation: resolvedOperation, ...result });
+            printJson({ ok: false, operation, ...result });
             process.exitCode = 1;
             return;
         }
-        printJson({ ok: true, operation: resolvedOperation, ...result });
+        printJson({ ok: true, operation, ...result });
     }
     catch (err) {
-        const usage = isUsageError(err);
-        const error = {
-            ...(usage
-                ? new errors_js_1.GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
-                : (0, errors_js_1.toGoalError)(err)),
-        };
-        // Even a rejected event may have supplied the run ID before validation failed.
-        for (const field of [
-            'message',
-            'engineVersion',
-            'runId',
-            'terminalStatus',
-            'terminationReason',
-            'gateKind',
-        ]) {
-            const value = error[field];
-            if (value !== undefined)
-                error[field] = (0, errors_js_1.redactSecrets)(value, process.env);
-        }
-        process.stderr.write(usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`);
-        printJson({
-            ok: false,
-            operation: (0, errors_js_1.redactSecrets)(resolvedOperation, process.env),
-            error,
-        });
-        process.exitCode = usage ? 2 : 1;
+        reportFailure(operation, err);
     }
     finally {
         removeSignalForwarding();
