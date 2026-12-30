@@ -1,7 +1,7 @@
 ---
 name: codex-patterns
 # prettier-ignore
-description: "Use when choosing codex exec flags, sandbox limits or approvals, or parsing Codex CLI output."
+description: "Use when writing or changing a command or agent that runs Codex, choosing codex exec flags, sandbox limits or approvals, or parsing its output."
 user-invocable: false
 ---
 
