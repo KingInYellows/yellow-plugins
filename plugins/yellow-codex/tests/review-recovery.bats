@@ -63,7 +63,7 @@ step() {
     DIFF_RC="$DIFF_RC" REPLY="$REPLY" CODEX_MODEL="${CODEX_MODEL:-}" /bin/bash "$script"
 }
 
-@test "automatic size stop and standalone warning follow integer bytes/4 on both routes" {
+@test "automatic size verdict and standalone warning follow integer bytes/4 on both routes" {
   local route
   for route in '' fixture-model; do
     export CODEX_MODEL="$route"
@@ -108,12 +108,18 @@ step() {
   done
 }
 
+assert_failure() {
+  [ "$(grep '^verdict=' <<<"$output")" = "verdict=$1" ]
+  [[ "$output$stderr" != *OUTPUT_FILE=* ]]
+}
+
 @test "partial or empty diff stops before exec and CLI timeout or auth failure cannot pass" {
   local path
   for path in "$agent" "$command_md"; do
     for DIFF_RC in 1 0; do
       SIZE=$((DIFF_RC * 20))
       step "$path" 4
+      if [ "$path" = "$agent" ]; then assert_failure ERROR; fi
       [[ "$output$stderr" == *'partial diff'* ]]
       [ ! -e "$calls" ]
     done
@@ -123,8 +129,10 @@ step() {
       step "$path" 4
       [ "$(cat "$calls")" = account ]
       if [ "$REPLY" = timeout ]; then
+        if [ "$path" = "$agent" ]; then assert_failure TIMEOUT; fi
         [[ "$output$stderr" == *'timed out'* || "$output$stderr" == *'Timed out'* ]]
       else
+        if [ "$path" = "$agent" ]; then assert_failure ERROR; fi
         [[ "$output$stderr" == *'authentication failed'* ]]
       fi
     done
