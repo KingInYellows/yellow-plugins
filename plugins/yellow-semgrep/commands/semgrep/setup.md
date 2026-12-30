@@ -1,6 +1,7 @@
 ---
 name: semgrep:setup
-description: "Validate SEMGREP_APP_TOKEN, test MCP connection, detect deployment slug, and cache configuration. Use when first installing the plugin, after token rotation, or on auth errors."
+# prettier-ignore
+description: "Check Semgrep credentials, MCP and deployment configuration at install, after token rotation or on auth errors."
 allowed-tools:
   - Bash
   - Skill

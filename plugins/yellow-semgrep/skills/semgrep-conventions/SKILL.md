@@ -1,7 +1,7 @@
 ---
 name: semgrep-conventions
 # prettier-ignore
-description: "Shared conventions for Semgrep integration — triage state mappings, API patterns, fix strategy decision tree, rate limits, and security rules. Use when commands or agents need Semgrep-specific validation, error handling, or API reference."
+description: "Use when mapping Semgrep triage, choosing fixes or handling API limits, errors and validation."
 user-invocable: false
 ---
 

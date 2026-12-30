@@ -1,7 +1,7 @@
 ---
 name: semgrep:fix
 # prettier-ignore
-description: "Fix a single Semgrep finding: fetch details, analyze vulnerability, apply fix (autofix or LLM), verify via re-scan, and update triage state. Use when user says 'fix finding 12345', 'remediate this issue', or references a specific finding ID."
+description: "Fix one Semgrep finding by ID, confirm the change, verify by rescanning and update triage."
 argument-hint: '<finding-id>'
 allowed-tools:
   - Bash

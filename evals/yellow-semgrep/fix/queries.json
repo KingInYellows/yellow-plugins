@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-semgrep/commands/semgrep/fix.md",
+  "queries": [
+    {
+      "q": "Fix Semgrep finding 12345 and check that it clears.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Take care of just the Semgrep item with ID 44093.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Apply a fix for Semgrep finding 9876 and rescan it before closing it.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Help me remediate a single Semgrep finding, number 10322.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Can you correct the code for Semgrep finding 88331? Show me the proposed change first.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Work on Semgrep issue 71449 only and confirm the result.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Prepare the repair for ID 52915 from our Semgrep dashboard.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Address finding 64081 in Semgrep and update its triage after verification.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "How many open findings does Semgrep show at each severity?",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Go through all the Semgrep items in the to-fix queue with me one at a time.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Set up Semgrep after my token rotation.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Compare a fresh local Semgrep run with what the platform reports.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Show the existing triage status counts on the Semgrep dashboard.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Batch fix my queued Semgrep findings and ask before each one.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Check whether the Semgrep MCP connection is configured properly.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "List the Semgrep findings we still need to fix without changing the code.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 ---
 name: scan-verifier
-description: "Post-fix verification specialist. Re-scans with the specific rule to confirm finding is resolved, then full-scans and reports findings at the modified lines as a WARNING (no pre-fix baseline — not proven regressions). Spawned by /semgrep:fix after a fix is applied."
+# prettier-ignore
+description: "Verify a Semgrep fix with its rule, then a full scan. Warn about findings on changed lines without claiming regressions."
 model: haiku
 effort: low
 color: green
