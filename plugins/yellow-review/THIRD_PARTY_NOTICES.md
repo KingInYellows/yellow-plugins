@@ -10,7 +10,7 @@ Source paths are relative to `plugins/compound-engineering/`.
 | File in this plugin                                             | Upstream source                                                                                |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `agents/review/adversarial-reviewer.md`                         | `agents/ce-adversarial-reviewer.agent.md`                                                      |
-| `agents/review/agent-cli-readiness-reviewer.md`                 | `agents/ce-cli-agent-readiness-reviewer.agent.md`                                              |
+| `agents/review/agent-cli-readiness-reviewer.md`                 | `agents/ce-cli-agent-readiness-reviewer.agent.md`, `agents/ce-cli-readiness-reviewer.agent.md` |
 | `agents/review/agent-native-reviewer.md`                        | `agents/ce-agent-native-reviewer.agent.md`                                                     |
 | `agents/review/cli-readiness-reviewer.md`                       | `agents/ce-cli-readiness-reviewer.agent.md`                                                    |
 | `agents/review/correctness-reviewer.md`                         | `agents/ce-correctness-reviewer.agent.md`                                                      |
@@ -19,6 +19,7 @@ Source paths are relative to `plugins/compound-engineering/`.
 | `agents/review/project-compliance-reviewer.md`                  | `agents/ce-project-standards-reviewer.agent.md`, `agents/ce-maintainability-reviewer.agent.md` |
 | `agents/review/project-standards-reviewer.md`                   | `agents/ce-project-standards-reviewer.agent.md`                                                |
 | `agents/review/reliability-reviewer.md`                         | `agents/ce-reliability-reviewer.agent.md`                                                      |
+| `agents/review/thermonuclear-reviewer.md`                       | `agents/ce-adversarial-reviewer.agent.md`                                                      |
 | `commands/review/review-all.md`                                 | `skills/ce-code-review/SKILL.md`                                                               |
 | `commands/review/review-pr.md`                                  | `skills/ce-code-review/SKILL.md`                                                               |
 | `skills/pr-review-workflow/SKILL.md`                            | `skills/ce-code-review/SKILL.md`                                                               |
@@ -40,8 +41,10 @@ are adapted from it as of `e5b397c9`.
 `references/review-pr/settled-decisions.md` refers to `ce-code-review` and
 records no commit.
 
-The `yellow-thermonuclear-review` skill adapts separate MIT material from Cursor
-and carries that notice in its own `SKILL.md`.
+Both `agents/review/thermonuclear-reviewer.md` and
+`skills/yellow-thermonuclear-review/SKILL.md` include a variant of the
+compact-return schema credited above. The skill also adapts material from Cursor
+and carries its separate MIT notice in `SKILL.md`.
 
 ```text
 MIT License

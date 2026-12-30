@@ -66,10 +66,11 @@
 
 To verify snapshot integrity against upstream at the locked SHA, save this as a
 script and run it from this directory. It exits 1 when a file is missing, differs
-or can't be fetched. It does not compare the list of paths; `git log` on this
+or cannot be fetched or hashed. It does not compare the list of paths; `git log` on this
 directory shows a file that was swapped for another one.
 
 ```bash
+set -o pipefail
 SHA=e5b397c9d1883354f03e338dd00f98be3da39f9f
 # Portable SHA-256: prefer sha256sum (Linux), fall back to shasum -a 256 (macOS).
 if command -v sha256sum >/dev/null 2>&1; then
@@ -98,7 +99,14 @@ for rel in $(find LICENSE plugins -type f); do
     bad=1
     continue
   fi
-  [ "$(sha256 < "$tmp")" = "$(sha256 < "$rel")" ] || { echo "DRIFT: $rel"; bad=1; }
+  if ! fetched=$(sha256 < "$tmp") || ! saved=$(sha256 < "$rel") ||
+     [ -z "$fetched" ] || [ -z "$saved" ]; then
+    echo "CHECKSUM FAILED: $rel"
+    bad=1
+  elif [ "$fetched" != "$saved" ]; then
+    echo "DRIFT: $rel"
+    bad=1
+  fi
 done
 rm -f "$tmp"
 if [ "$bad" != 0 ]; then
