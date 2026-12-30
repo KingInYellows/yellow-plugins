@@ -84,7 +84,8 @@ later second than the head reached the branch. `/review:merge-ready` checks
 branch activity again after its final head read. If the arrival changed or
 could not be verified, `head_time_unknown` means the label cannot prove
 approval. Check the script's diagnostic for the cause and retry. An approving
-review by a listed human on the head SHA still counts.
+review by a listed human on the head SHA still counts, unless the activity
+shows that the branch now points at a different commit.
 
 ### Running unattended
 

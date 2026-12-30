@@ -520,15 +520,21 @@ if [ -n "$A_HEAD" ]; then
     END_HEAD=""
     [ "$H_RC" -ne 0 ] || END_HEAD=$(jq -r '.data.repository.pullRequest.headRefOid // empty' \
         "$WORK/head.raw" 2>/dev/null) || END_HEAD=""
-    if [ "$END_HEAD" != "$A_HEAD" ]; then
-        note "the head moved or could not be re-read after the approval check; approval unknown"
-        TIER=unknown
-        printf 'null' >"$WORK/reviews"
-        printf 'null' >"$WORK/labels"
-    elif [ "$CHECK_ACTIVITY" = true ]; then
+    HEAD_MOVED=false
+    [ "$END_HEAD" = "$A_HEAD" ] || HEAD_MOVED=true
+    if [ "$HEAD_MOVED" = false ] && [ "$CHECK_ACTIVITY" = true ]; then
         FINAL_RC=0
         rg_gh api "$ACTIVITY_URL" >"$WORK/final.raw" 2>"$WORK/final.err" || FINAL_RC=$?
-        if [ "$FINAL_RC" -ne 0 ] || ! jq -se --slurpfile first "$WORK/activity.raw" '
+        # A push of another commit to this branch contradicts the head just
+        # read, so it voids a direct review and the tier, not only the label.
+        if [ "$FINAL_RC" -eq 0 ] && jq -se --slurpfile first "$WORK/activity.raw" --arg head "$A_HEAD" '
+              length == 1 and (.[0] | type == "array")
+                and (.[0][0] | type == "object")
+                and (.[0][0].ref | type == "string") and .[0][0].ref == $first[0][0].ref
+                and (.[0][0].after | type == "string" and test("\\A[0-9a-f]{40,64}\\z") and . != $head)' \
+            "$WORK/final.raw" >/dev/null 2>&1; then
+            HEAD_MOVED=true
+        elif [ "$FINAL_RC" -ne 0 ] || ! jq -se --slurpfile first "$WORK/activity.raw" '
               def push: {id, ref, after, timestamp};
               # Require an exact integer ID. Two missing IDs compare equal,
               # and jq can round distinct integers beyond 53 bits together.
@@ -545,6 +551,12 @@ if [ -n "$A_HEAD" ]; then
             jq -c '.headTime = null' "$WORK/labels" >"$WORK/labels.new"
             mv "$WORK/labels.new" "$WORK/labels"
         fi
+    fi
+    if [ "$HEAD_MOVED" = true ]; then
+        note "the head moved or could not be re-read after the approval check; approval unknown"
+        TIER=unknown
+        printf 'null' >"$WORK/reviews"
+        printf 'null' >"$WORK/labels"
     fi
 fi
 

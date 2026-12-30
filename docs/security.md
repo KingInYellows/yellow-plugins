@@ -986,9 +986,10 @@ predate the push and is stale; remove it and add it again. The arrival time is
 the newest entry of the branch's repository activity, which lists every push and
 force push, so a commit that left the branch and came back is dated by its
 return. The validator compares this entry with the newest one after the
-final head read. Changed activity, a missing or invalid activity ID, an
-unverifiable timestamp or a push to a different SHA leaves label approval
-unknown (`head_time_unknown`). If the activity feed lags, both reads can
+final head read. Changed activity, a missing or invalid activity ID or an
+unverifiable timestamp leaves label approval unknown (`head_time_unknown`). A
+push of a different SHA means the head moved, so the tier and every approval
+are unknown (`tier_unknown`). If the activity feed lags, both reads can
 still show the old push. After a known rewind and return, wait for the
 return to appear before relying on a label.
 

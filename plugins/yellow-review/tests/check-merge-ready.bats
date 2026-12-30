@@ -975,6 +975,19 @@ $MOCK_GH_MR_EVENTS"
   jq -e '.approval.humanApproval.via == "review" and .approval.missing == []' <<<"$output"
 }
 
+@test "CLAUDE-519: final activity naming another commit voids a direct review too" {
+  config 'review_approval_gate: enforce'
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" \
+    LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  # All three head reads still return the old commit.
+  export MOCK_GH_MR_END_ACTIVITY="[$(act 2026-11-02T10:06:00Z "$OLD_SHA")]"
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e '.verdict == "unknown" and .approval.tier == "unknown"
+    and .approval.humanApproval == null and .approval.missing == ["tier_unknown"]' <<<"$output"
+  [[ "$stderr" == *"the head moved"* ]]
+}
+
 @test "CLAUDE-519: an unreadable arrival timestamp explains head_time_unknown" {
   config 'review_approval_gate: enforce'
   for at in nonsense 2026-02-31T10:01:00Z 2026-11-02T10:01:00+30:00; do
