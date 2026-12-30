@@ -78,6 +78,15 @@ _dialogue() {
 
 # --- stop_hook_active guard ---
 
+@test "stop hook reports a missing node instead of silently staging nothing" {
+  shim=$(mktemp -d "$PROJECT_DIR/bin.XXXXXX")
+  for tool in bash cat dirname jq; do ln -s "$(command -v "$tool")" "$shim/$tool"; done
+  run --separate-stderr env PATH="$shim" bash "$STOP_HOOK" <<<"$(_hook_stdin)"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"continue": true}' ]
+  [[ "$stderr" == *"node not installed"* ]]
+}
+
 @test "stop hook exits when stop_hook_active is true" {
   STAGING=$(_expected_staging_dir)
   reentrant=$(jq -nc \
@@ -391,6 +400,45 @@ _dialogue() {
   bash "$CAPTURE_SCRIPT" "$TRANSCRIPT_FILE" "$SESSION_ID" "$STAGING" "$PROJECT_DIR"
   jq -r '.transcript_tail' "$STAGING/pending/$SESSION_ID.jsonl" | grep -q 'AFTER_OWNED_LOCK'
   [ -z "$(find "$STAGING/capture-marks" -name "$SESSION_ID.lock*" -print)" ]
+}
+
+@test "a Stop capture past the stale limit leaves its successor's lock, entry and mark alone" {
+  export LIB="$BATS_TEST_DIRNAME/../lib/compound-staging.sh"
+  export REAL_MV REAL_NODE
+  REAL_NODE="$(command -v node)"
+  REAL_MV="$(command -v mv)"
+  # Interrupt each final rename in turn, after any ownership check.
+  mkdir "$PROJECT_DIR/bin"
+  cat > "$PROJECT_DIR/bin/node" <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [ "${!#}" = "$DEST" ]; then
+  . "$LIB"
+  test -f "$LOCK/.owner"
+  touch -t 202001010000 "$LOCK"
+  "$REAL_MV" "$LOCK" "$LOCK.expired"
+  cs_lock_take "$LOCK" capture
+  printf '%s' "$CS_LOCK_ID" > "$LOCK.expected"
+  printf '9999' > "$MARK"
+  printf 'NEW' > "$PENDING"
+fi
+exec "$REAL_NODE" "$@"
+SH
+  chmod +x "$PROJECT_DIR/bin/node"
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"OLD"}}' > "$TRANSCRIPT_FILE"
+  . "$LIB"
+  for phase in pending mark; do
+    STAGING="$PROJECT_DIR/$phase"
+    export MARK="$STAGING/capture-marks/$SESSION_ID" PENDING="$STAGING/pending/$SESSION_ID.jsonl"
+    export LOCK="$MARK.lock" DEST="$PENDING"
+    [ "$phase" = pending ] || DEST="$MARK"
+    PATH="$PROJECT_DIR/bin:$PATH" bash "$CAPTURE_SCRIPT" "$TRANSCRIPT_FILE" "$SESSION_ID" "$STAGING" "$PROJECT_DIR"
+    [ -s "$LOCK.expected" ]
+    [ -f "$LOCK/.owner" ]
+    [ "$(cs_lock_id "$LOCK")" = "$(cat "$LOCK.expected")" ]
+    [ "$(cat "$MARK")" = 9999 ]
+    [ "$(cat "$PENDING")" = NEW ]
+  done
 }
 
 @test "capture releases its lock when the staging path holds shell quotes" {

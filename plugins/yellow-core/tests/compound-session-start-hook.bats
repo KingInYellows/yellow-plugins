@@ -514,6 +514,9 @@ STUB
   # directory (pending/, processing/, or STAGING root for drain-budget.json).
   # The reaper scans those locations, NOT a separate tmp/ subdir.
   mkdir -p "$STAGING/pending" "$STAGING/processing"
+  scratch="$STAGING/capture-marks/old.lock/.publish.123"
+  mkdir -p "$scratch"
+  touch -t 202001010000 "$scratch/entry.tmp"
   touch "$STAGING/pending/orphan.jsonl.tmp.123"
   touch "$STAGING/processing/orphan.jsonl.tmp.456"
   touch "$STAGING/drain-budget.json.tmp.789"
@@ -525,6 +528,7 @@ STUB
       || date -v-90M +%Y%m%d%H%M)" "$f"
   done
   bash "$SS_HOOK" <<< "$(_stdin_json)" >/dev/null
+  [ ! -f "$scratch/entry.tmp" ]
   [ ! -f "$STAGING/pending/orphan.jsonl.tmp.123" ]
   [ ! -f "$STAGING/processing/orphan.jsonl.tmp.456" ]
   [ ! -f "$STAGING/drain-budget.json.tmp.789" ]

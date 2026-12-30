@@ -850,6 +850,15 @@ before writing. The existing drain still treats the narrative as untrusted
 reference data when scoring it. This store is separate from the review-findings
 ledger and is never pushed.
 
+### Stop capture temporary files (yellow-core)
+
+Stop writes the redacted transcript entry and the size mark in turn to an
+owner-only file under `compound-staging/capture-marks/<session>.lock/.publish.<pid>/`.
+Reclaiming the lock removes the source path for either pending rename.
+Publication uses a rename that fails across filesystems so a drain cannot
+claim a partially copied entry.
+SessionStart deletes interrupted capture temp files older than an hour.
+
 ### Jev Shadow Pre-Filter (yellow-core)
 
 Off by default. When the environment the hooks inherit sets both

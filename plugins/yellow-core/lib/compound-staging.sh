@@ -15,7 +15,7 @@
 #   - Sourced library only — never invoked as a script.
 #   - Functions exit non-zero on failure but do not abort the caller via set -e.
 #   - Never echoes secrets; cs_redact_secrets is the gate before any disk write.
-#   - All disk writes are atomic (sibling tmp + rename in same filesystem).
+#   - Publish complete files by rename on the same filesystem.
 #
 # Note: this file MUST NOT set top-level shell options (no `set -e`, `set -u`,
 # `set -o pipefail`) — doing so changes the caller's hook semantics and can
@@ -27,7 +27,7 @@ if [ -n "${_COMPOUND_STAGING_LOADED:-}" ]; then
 fi
 _COMPOUND_STAGING_LOADED=1
 
-# cs_lock_take <dir> — take a directory lock exclusively. uutils mkdir
+# cs_lock_take <dir> [capture] — take a directory lock exclusively. uutils mkdir
 # (ubuntu-26.04) can tell several racing callers they created <dir>, so the
 # lock belongs to the one caller whose create of <dir>/.owner succeeds. The
 # create runs in `sh -C`, an O_EXCL open in every shell; zsh's own noclobber
@@ -36,22 +36,36 @@ _COMPOUND_STAGING_LOADED=1
 # removes the ownerless directory, so it never waits out a stale reclaim.
 # On success CS_LOCK_ID holds the cs_lock_id of the new lock. It is read from
 # inside the directory, which still works while a reaper has the lock aside.
+# Stop gets a private work directory before we measure mtime. Moving the
+# lock away also invalidates this process's source path for the final rename.
 cs_lock_take() {
+  CS_LOCK_ID=""
   mkdir "$1" 2>/dev/null || return 1
   # shellcheck disable=SC2016,SC2034 # The child expands its arguments; callers read the id.
   CS_LOCK_ID=$(command sh -C -c '
     case "$1" in /*) d="$1" ;; *) d="$PWD/$1" ;; esac
-    cd -- "$d" || exit 1
-    exec 3> "$d/.owner" || exit 1
-    # No .owner here means that the name was another directory by then, or that
-    # a reaper has removed this one. Without an id the release could not tell
-    # this lock from a later one, so give it up. The name can be a later lock,
-    # so remove only the .owner made here.
-    { [ -e .owner ] && { stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null; }; } \
-      || { [ "$d/.owner" -ef /dev/fd/3 ] && rm -f -- "$d/.owner"; exit 1; }
-  ' sh "$1" 2>/dev/null) && return 0
-  [ -e "$1/.owner" ] || rmdir "$1" 2>/dev/null
-  return 1
+    cd -- "$d" || { rmdir "$d"; exit 1; }
+    # A reaper may have moved the directory since cd. Never create or
+    # remove an owner file through a name that can now point elsewhere.
+    cleanup() { [ -e .owner ] || { [ . -ef "$d" ] && rmdir "$d"; }; }
+    trap cleanup 0
+    exec 3> .owner || exit 1
+    if [ "$2" = capture ]; then
+      mkdir -m 700 ".publish.$3" || { rm -f .owner; exit 1; }
+    fi
+    # A BSD restore race resets directory mtime from .owner. Record
+    # the final mtime after mkdir without recreating a removed owner.
+    if [ -e .owner ] && [ . -ef "$d" ] &&
+       { [ "$2" != capture ] || touch -c -r . .owner; } &&
+       id=$(stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null) &&
+       [ -n "$id" ]; then
+      printf "%s" "$id"
+      exit 0
+    fi
+    [ "$2" != capture ] || rmdir ".publish.$3"
+    [ .owner -ef /dev/fd/3 ] && rm -f -- .owner
+    exit 1
+  ' sh "$1" "${2:-}" "$$" 2>/dev/null) || return 1
 }
 
 # cs_lock_id <dir> — print "<inode>-<mtime epoch>", which names one holding of
@@ -95,31 +109,28 @@ _cs_lock_aside() {
 
 # _cs_lock_clean <aside-dir> — delete a lock that was renamed aside.
 _cs_lock_clean() {
+  # An interrupted capture can leave one private temp file here.
+  find "$1" -mindepth 1 -maxdepth 1 -type d -name '.publish.[0-9]*' \
+    -exec rm -f -- '{}/entry.tmp' \; -exec rmdir -- '{}' \; 2>/dev/null
   rm -f -- "$1/.owner" 2>/dev/null
   rmdir -- "$1" 2>/dev/null
 }
 
-# cs_lock_drop <dir> [id] — release a lock this caller holds, or reap a stale
+# cs_lock_drop <dir> <id> — release a lock this caller holds, or reap a stale
 # one. Pass the cs_lock_id read when the lock was taken or judged stale: only
 # that holding is removed, and 1 returned when another caller holds the lock.
 # The lock is renamed aside first, so its name is free at once even if the
 # caller dies before the cleanup; a leftover <dir>.drop.* is inert.
 cs_lock_drop() {
+  # A failed lookup must never turn into an unconditional release.
+  [ "$#" -eq 2 ] && [ -n "$2" ] || return 1
   local gone="$1.drop.$$" held
   # A symlink is never a lock taken here. Remove the link itself, so that
   # nothing below reaches through it.
   if [ -L "$1" ]; then
+    [ "$(cs_lock_id "$1")" = "$2" ] || return 1
     rm -f -- "$1" 2>/dev/null
     return 0
-  fi
-  if [ -z "${2:-}" ]; then
-    [ -d "$1" ] || return 0
-    rm -rf -- "$gone" 2>/dev/null
-    # A failed rename means another caller already took the lock away (and
-    # may have re-acquired it): never fall back to removing it by name.
-    mv -- "$1" "$gone" 2>/dev/null || return 0
-    _cs_lock_clean "$gone"
-    return
   fi
   # A reaper that judged an earlier holding stale can have this one aside for a
   # moment and then put it back. Look in both places, and again, so that a
@@ -187,12 +198,9 @@ cs_iso_to_epoch() {
     || printf '0'
 }
 
-# Atomic write: write to a sibling tmp file in the same dir, then rename.
-# rename(2) is atomic when source and target are on the same filesystem,
-# which is guaranteed because the tmp file lives in the same directory as
-# the target (not under tmp/). The SessionStart reaper covers these sibling
-# directories (pending/, processing/, and the staging root) with a
-# -name '*.tmp.*' glob so orphan temp files are reaped on next session start.
+# Atomic write via rename on the same filesystem. Stop uses the holding's
+# private directory under capture-marks/. All other callers use a sibling
+# of the destination. SessionStart reaps abandoned temp files in both.
 # Pattern matches _lc_atomic_write
 # (plugins/yellow-research/hooks/lib/context7-cache.sh:166-172).
 #
@@ -205,6 +213,7 @@ cs_iso_to_epoch() {
 # Args:
 #   $1 — destination path
 #   $2 — content (passed via printf %s; no trailing newline added)
+#   $3 — optional per-session capture lock, acquired by this process
 cs_atomic_jsonl_write() {
   # `dest`, not `path`: this file is sourced into zsh too, where `path`
   # is tied to $PATH.
@@ -217,10 +226,22 @@ cs_atomic_jsonl_write() {
   mkdir -p -- "$dir" 2>/dev/null || return 1
   chmod 700 -- "$dir" 2>/dev/null || true
   local tmp="${dest}.tmp.$$"
+  # Never recreate the work directory. If this capture lost its lock even
+  # immediately before rename, its source file is no longer at this path.
+  [ -z "${3:-}" ] || tmp="$3/.publish.$$/entry.tmp"
   # Subshell scopes umask to the write only; sibling shell state untouched.
   ( umask 077; printf '%s' "$content" >| "$tmp" ) 2>/dev/null \
     || { rm -f -- "$tmp" 2>/dev/null; return 1; }
-  mv -- "$tmp" "$dest" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 1; }
+  if [ -n "${3:-}" ]; then
+    # pending/ may be mounted separately. Never let mv fall back to
+    # copying a partial entry into a path the drain can already claim.
+    node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' \
+      -- "$tmp" "$dest" 2>/dev/null && return 0
+  else
+    mv -- "$tmp" "$dest" 2>/dev/null && return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
+  return 1
 }
 
 # Redact secrets from stdin, write to stdout.

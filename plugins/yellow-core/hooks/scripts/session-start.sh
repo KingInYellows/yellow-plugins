@@ -75,8 +75,9 @@ fi
 # Errors are non-fatal — log to stderr only.
 
 # Orphan *.jsonl.tmp.* > 1h: leftover from crashed atomic writes.
-# cs_atomic_jsonl_write writes sibling tmp files in the DESTINATION dir
-# (not under tmp/), so reap from pending/, processing/, drain-budget.json's dir.
+# Stop writes inside its session lock. Other writers use sibling files.
+find "${STAGING_DIR}/capture-marks" -maxdepth 3 -type f \
+  -path '*/.publish.[0-9]*/entry.tmp' -mmin +60 -delete 2>/dev/null || true
 for reap_dir in "${STAGING_DIR}/pending" "${STAGING_DIR}/processing" "${STAGING_DIR}"; do
   [ -d "$reap_dir" ] || continue
   find "$reap_dir" -maxdepth 1 -name '*.tmp.*' -type f -mmin +60 -delete 2>/dev/null \
