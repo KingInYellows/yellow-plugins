@@ -115,8 +115,8 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5-5
-          ANTHROPIC_DEFAULT_SONNET_MODEL: claude-sonnet-5-5
+          ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5-6
+          ANTHROPIC_DEFAULT_SONNET_MODEL: claude-sonnet-5-6
           ANTHROPIC_DEFAULT_HAIKU_MODEL: claude-haiku-5-5
         run: python3 reviewer/scripts/ci/review-gate/ci.py run --work "$RUNNER_TEMP/review-gate"
 

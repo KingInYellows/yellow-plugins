@@ -130,9 +130,14 @@ On 2026-11-03 a local `ci.py run` on 2.1.316 against a planted zsh `noclobber`
 bug in a docs block finished in 48 s with 8 agents, waited for the workflow, and
 returned it as an Important P1. The
 [2026-12-30 eval](../../eval/review-gate/results-2026-12-30.md) ran the same
-`claude -p` argv on 2.1.358, mostly on the 5.6 models; this job stays on the 5.5
-models through its `ANTHROPIC_DEFAULT_*_MODEL` settings. Change the version
-after a weekly eval, not before one, so results stay comparable.
+`claude -p` argv on 2.1.358 with Opus 5.6, Sonnet 5.6 and Haiku 5.5, and this
+job pins the same three: the `ANTHROPIC_DEFAULT_*_MODEL` settings in
+`review-gate.yml` for the hunters, and `--model` in `ci.py` for the parent
+session. Only move the version or a model to one an eval has already used, so
+the eval describes what CI runs. The 5.6 models need 2.1.354 or later. An older
+version accepts the IDs but falls back to generic limits: 2.1.293 defaulted to
+high effort instead of medium and a 32,000-token output limit instead of
+128,000.
 
 ## Tests
 
