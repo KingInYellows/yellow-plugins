@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from loopback import ANSWER, FINISH, PICK, RESULT, lead_step
+from loopback import ANSWER, BEGIN, END, FINISH, FIRST, PICK, RESULT, SAVE, lead_step
 
 
 def receipt(key, text):
@@ -60,3 +60,31 @@ class DialogueTest(unittest.TestCase):
         again = self.step(receipt("send0", '{"success":true}'), notice("first", changed))
         self.assertEqual(again[:2], ("ask1", "AskUserQuestion"))
         self.assertEqual(again[2]["questions"][0]["question"], changed)
+
+    def test_question_after_finish_stops_without_asking(self):
+        changed = "Which fallback?"
+        send = self.step(receipt("send0", '{"success":true}'), notice("first", changed),
+                         receipt("ask1", f'"{changed}"="Alias"'))
+        self.assertTrue(send[2]["message"].endswith(FINISH))
+        self.messages.append(receipt("send1", '{"success":true}'))
+        for text in (PICK, "Which owner?"):  # A replayable question and a new one.
+            end = lead_step("dialogue", [*self.messages, notice("first", text)], [])
+            self.assertIn("after the limit. Nothing is saved.", end)
+
+    def test_every_taken_path_needs_its_own_save(self):
+        shell = ["preflight", "resolve <slug>", "folder", "create <folder> <path>"]
+        draft = RESULT + json.dumps({"status": "draft"}) + f"\n{BEGIN}\n{FIRST}{END}\nagentId: a"
+        messages = [receipt("preflight", "ok"), receipt("agent", draft)]
+        for turn in range(3):
+            tag = f"0_{turn}"
+            self.assertEqual(lead_step("dialogue", messages, shell)[0], f"path{tag}")
+            messages.append(receipt(f"path{tag}", f"docs/{turn}.md"))
+            self.assertEqual(lead_step("dialogue", messages, shell)[0], f"save{tag}")
+            messages += [receipt(f"save{tag}", f'"{SAVE}"="Save"'), receipt(f"folder{tag}", "/p"),
+                         receipt(f"write{tag}", "ok"),
+                         receipt(f"create{tag}", "saved" if turn == 2 else "taken")]
+        self.assertEqual(lead_step("dialogue", messages, shell), "Brainstorm saved to: docs/2.md")
+        messages[-1] = receipt("create0_2", "taken")
+        exhausted = receipt("path0_3", "too many collisions")
+        exhausted["content"][0]["is_error"] = True
+        self.assertIn("Nothing is saved", lead_step("dialogue", [*messages, exhausted], shell))

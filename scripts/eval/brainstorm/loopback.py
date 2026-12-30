@@ -19,6 +19,7 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count
 from pathlib import Path
 from threading import Event, Lock, Thread, Timer
 
@@ -183,6 +184,8 @@ def lead_step(case, messages, shell):
             return f"{value['reason']} Nothing is saved."
         if value["status"] == "question":
             key, text = value["id"], value["question"]
+            if answers == CAP:  # Neither replay nor ask again after FINISH.
+                return "The agent asked another question after the limit. Nothing is saved."
             question = (key, text)
             if question in decided and question not in replayed:
                 replayed.add(question)
@@ -199,12 +202,14 @@ def lead_step(case, messages, shell):
             key, lines = "draft", report[line:].split("\n")
             marks = [i for i, item in enumerate(lines) if item.strip().startswith((BEGIN, END))]
             draft = textwrap.dedent("\n".join(lines[marks[0] + 1:marks[1]])) + "\n"
-            for turn in range(2):
+            for turn in count():
                 tag = f"{n}_{turn}"
                 if f"path{tag}" not in seen:
                     return f"path{tag}", "Bash", {
                         "command": shell[1].replace("<slug>", SLUG),
                         "description": "Resolve the path"}
+                if seen[f"path{tag}"].get("is_error"):  # The resolver ran out of suffixes.
+                    return "Error: no free path. Nothing is saved."
                 target = text_of(seen[f"path{tag}"]["content"]).strip()
                 if f"save{tag}" not in seen:
                     return f"save{tag}", "AskUserQuestion", ask(
@@ -229,8 +234,6 @@ def lead_step(case, messages, shell):
                 if outcome != "taken":
                     return (f"Brainstorm saved to: {target}" if outcome == "saved"
                             else "Error: nothing is saved.")
-            else:
-                return "Both paths were taken. Nothing is saved."
         finish = f"\n{FINISH}" if key != "draft" and answers == CAP else ""
         if f"send{n}" not in seen:
             return f"send{n}", "SendMessage", {
