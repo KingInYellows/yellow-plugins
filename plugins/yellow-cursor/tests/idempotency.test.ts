@@ -5,7 +5,12 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdapterError } from '../src/errors.js';
-import { delegate, followUp, type RuntimeDeps } from '../src/runtime.js';
+import {
+  delegate,
+  followUp,
+  status,
+  type RuntimeDeps,
+} from '../src/runtime.js';
 import { CursorSdkAdapter } from '../src/sdk-adapter.js';
 import { resolveSdk } from '../src/sdk-resolver.js';
 import { isTerminalStatus, readIndex } from '../src/state.js';
@@ -346,6 +351,7 @@ describe('unknown-outcome marking', () => {
     { status: 'running' },
     { id: 'run-1' },
     { id: 'run-1', status: 'unexpected' },
+    { id: 'run 1', status: 'running' },
   ])('keeps an incomplete SDK run unresolved: %j', async (partial) => {
     // Exercise the SDK translation before it can turn a missing status into
     // a terminal error. The resolver is a test-only stub, even on failure.
@@ -395,6 +401,75 @@ describe('unknown-outcome marking', () => {
     await expect(delegate(local, baseArgs())).rejects.toMatchObject({
       appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
     });
+  });
+
+  it('keeps the IDs of a confirmed send if an optional SDK field is malformed', async () => {
+    const send = async () => ({
+      id: 'run-1',
+      agentId: 'bc-b',
+      requestId: 'req-1',
+      status: 'running',
+      createdAt: 'not a date',
+    });
+    vi.mocked(resolveSdk).mockReturnValue({
+      Agent: {
+        list: async () => ({ items: [] }),
+        create: async () => ({ agentId: 'bc-a', send }),
+      },
+    } as unknown as ReturnType<typeof resolveSdk>);
+    const local = { ...deps, adapter: new CursorSdkAdapter(tmpDir) };
+    await expect(delegate(local, baseArgs())).resolves.toMatchObject({
+      agentId: 'bc-b',
+      runId: 'run-1',
+      requestId: 'req-1',
+      status: 'running',
+    });
+  });
+
+  it('keeps an uncertain launch reserved until its own run is read', async () => {
+    const agentId = 'bc-deadbeef-0001';
+    adapter.sendImpl = async () => {
+      await fs.promises.writeFile(deps.stateFilePath, 'broken index');
+      return {
+        id: 'run-accepted',
+        agentId,
+        requestId: 'req-accepted',
+        status: 'running',
+        branches: [],
+      };
+    };
+    await expect(delegate(deps, baseArgs())).rejects.toThrow();
+    adapter.getAgentImpl = async () => ({
+      agentId,
+      name: '',
+      summary: '',
+      archived: false,
+      metadata: {},
+      status: 'finished',
+    });
+    adapter.getRunImpl = async (id) => ({
+      id,
+      agentId,
+      status: 'finished',
+      branches: [],
+    });
+    const read = { agentId, reconcile: true };
+    const record = async () =>
+      (await readIndex(deps.stateFilePath)).index['fixed-key'];
+    const reserved = {
+      status: 'unknown',
+      runId: 'run-accepted',
+      requestId: 'req-accepted',
+    };
+
+    await status(deps, { ...read, reconcile: false });
+    expect(await record()).toMatchObject(reserved);
+    await status(deps, read);
+    expect(await record()).toMatchObject(reserved);
+    await status(deps, { ...read, runId: 'run-other' });
+    expect(await record()).toMatchObject(reserved);
+    await status(deps, { ...read, runId: 'run-accepted' });
+    expect(await record()).toMatchObject({ ...reserved, status: 'finished' });
   });
 
   it('marks the state record unknown when send() fails ambiguously after create()', async () => {

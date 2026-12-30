@@ -143,8 +143,13 @@ export function validateAgentId(input: string): string {
 
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+/** The run IDs that `status --run-id` and `cancel` accept. */
+export function isRunId(input: unknown): input is string {
+  return typeof input === 'string' && SAFE_ID_RE.test(input);
+}
+
 export function validateRunId(input: string): string {
-  if (!SAFE_ID_RE.test(input)) {
+  if (!isRunId(input)) {
     return throwAppError(
       'CURSOR_INVALID_INPUT',
       'run id must be 1-128 characters of [A-Za-z0-9_-]'

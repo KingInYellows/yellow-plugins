@@ -34,6 +34,7 @@ import type {
   SdkAdapter,
   SetupProbeResult,
 } from './types.js';
+import { isRunId } from './validate.js';
 
 type CursorSdkModule = typeof import('@cursor/sdk');
 
@@ -116,7 +117,11 @@ function runIdentity(
   // Keep unfamiliar read statuses non-terminal so cancellation stays available.
   // Only a recognized status can confirm a send.
   const status = isRunStatus(run?.status) ? run.status : 'unknown';
-  if (!hasId(run?.id) || (source === 'send' && status === 'unknown')) {
+  // A send with an ID that `status` would refuse could never be reconciled.
+  if (
+    !hasId(run?.id) ||
+    (source === 'send' && (status === 'unknown' || !isRunId(run.id)))
+  ) {
     throw invalidRun(run);
   }
   return {
@@ -128,13 +133,30 @@ function runIdentity(
 
 function toAdapterRun(run: SdkRun, source: RunSource): AdapterRun {
   const identity = runIdentity(run, source);
+  if (source === 'getRun') return { ...identity, ...runDetails(run) };
+  try {
+    return { ...identity, ...runDetails(run) };
+  } catch {
+    // The send is confirmed. Malformed optional fields must not lose its IDs.
+    return {
+      ...identity,
+      branches: [],
+      ...(typeof run.requestId === 'string'
+        ? { requestId: run.requestId }
+        : {}),
+    };
+  }
+}
+
+function runDetails(
+  run: SdkRun
+): Omit<AdapterRun, 'id' | 'agentId' | 'status'> {
   const branches = (run.git?.branches ?? []).map((branch) => ({
     repoUrl: branch.repoUrl,
     ...(branch.branch !== undefined ? { branch: branch.branch } : {}),
     ...(branch.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
   }));
   return {
-    ...identity,
     branches,
     ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
     ...(run.result !== undefined ? { result: run.result } : {}),

@@ -480,7 +480,17 @@ async function status(deps, args) {
     let drift;
     if ((args.reconcile || localRecord !== undefined) &&
         idempotencyKey !== undefined) {
-        const agentStatus = info.status ?? localRecord?.status ?? 'unknown';
+        // An uncertain launch keeps its key reserved. Agent status says nothing
+        // about a recorded run, so only that run releases the key. Without a
+        // usable run ID, wait for an explicit reconcile.
+        const recordedRunId = localRecord?.runId;
+        const reserved = localRecord?.status === 'unknown' &&
+            ((0, validate_js_1.isRunId)(recordedRunId)
+                ? run?.id !== recordedRunId
+                : run === undefined && !args.reconcile);
+        const agentStatus = reserved
+            ? 'unknown'
+            : (info.status ?? localRecord?.status ?? 'unknown');
         drift =
             localRecord !== undefined &&
                 info.status !== undefined &&
@@ -494,9 +504,13 @@ async function status(deps, args) {
             idempotencyKey,
             status: agentStatus,
             updatedAt: nowIso(deps),
-            ...(run !== undefined ? { runId: run.id } : {}),
-            ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
-            ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+            ...(run !== undefined && !reserved ? { runId: run.id } : {}),
+            ...(branch?.branch !== undefined && !reserved
+                ? { targetBranch: branch.branch }
+                : {}),
+            ...(branch?.prUrl !== undefined && !reserved
+                ? { prUrl: branch.prUrl }
+                : {}),
         });
     }
     const branch = run?.branches[0];

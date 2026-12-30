@@ -109,7 +109,10 @@ ID and any known request and canonical agent IDs in the error response. A
 second write failure must preserve the first error. A later refusal with a
 saved key cannot settle the earlier attempt. An unrecognized status on
 `getRun` maps to nonterminal `unknown` so a confirmed cancellation still
-works. A send requires a recognized status.
+works. A send requires a recognized status and a run ID that `--run-id`
+accepts. Malformed optional fields on a confirmed send are dropped, never its
+IDs. `status` keeps an uncertain launch reserved until it reads the recorded
+run, or gets `--reconcile` when no usable run ID was recorded.
 
 ### Local state
 

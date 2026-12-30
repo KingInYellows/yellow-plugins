@@ -14,6 +14,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CursorSdkAdapter = void 0;
 const errors_js_1 = require("./errors.js");
 const sdk_resolver_js_1 = require("./sdk-resolver.js");
+const validate_js_1 = require("./validate.js");
 function classifySdkError(err, sdk) {
     if (err instanceof errors_js_1.AdapterError)
         return err;
@@ -76,7 +77,9 @@ function runIdentity(run, source) {
     // Keep unfamiliar read statuses non-terminal so cancellation stays available.
     // Only a recognized status can confirm a send.
     const status = isRunStatus(run?.status) ? run.status : 'unknown';
-    if (!hasId(run?.id) || (source === 'send' && status === 'unknown')) {
+    // A send with an ID that `status` would refuse could never be reconciled.
+    if (!hasId(run?.id) ||
+        (source === 'send' && (status === 'unknown' || !(0, validate_js_1.isRunId)(run.id)))) {
         throw invalidRun(run);
     }
     return {
@@ -87,13 +90,29 @@ function runIdentity(run, source) {
 }
 function toAdapterRun(run, source) {
     const identity = runIdentity(run, source);
+    if (source === 'getRun')
+        return { ...identity, ...runDetails(run) };
+    try {
+        return { ...identity, ...runDetails(run) };
+    }
+    catch {
+        // The send is confirmed. Malformed optional fields must not lose its IDs.
+        return {
+            ...identity,
+            branches: [],
+            ...(typeof run.requestId === 'string'
+                ? { requestId: run.requestId }
+                : {}),
+        };
+    }
+}
+function runDetails(run) {
     const branches = (run.git?.branches ?? []).map((branch) => ({
         repoUrl: branch.repoUrl,
         ...(branch.branch !== undefined ? { branch: branch.branch } : {}),
         ...(branch.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
     }));
     return {
-        ...identity,
         branches,
         ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
         ...(run.result !== undefined ? { result: run.result } : {}),
