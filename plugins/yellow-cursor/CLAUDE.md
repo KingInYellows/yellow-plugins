@@ -56,6 +56,13 @@ surfaces, and the CLI's own `error.recoveryAction` field for the canonical
 remediation text — command markdown quotes that field rather than re-deriving
 it.
 
+`scripts/cursor-prompt.sh` puts the CLI response and stderr diagnostics in
+separate escaped blocks. Only stdout determines the result alongside the exit
+code. A usage exit precedes dispatch. After a confirmed send, reconcile missing
+or inconsistent output and unknown errors. Even a local state failure can follow
+a successful send. Keep the original key and plan together. A saved key alone
+cannot establish which prompt and options Cursor may have received.
+
 ### Error catalog
 
 Defined in `src/errors.ts`, each mapped from an SDK error via `instanceof`
@@ -180,6 +187,10 @@ reports authentication unverified; it is not authenticated remote acceptance.
   quotes every variable. `/cursor:delegate` and `/cursor:follow-up` instead write
   the prompt to a file and run `scripts/cursor-prompt.sh`, because a prompt can hold text nobody
   here wrote and shell variables do not carry over between Bash calls.
+- The helper locks each draft before it reads the prompt or chooses a key.
+  A busy draft cannot be sent, previewed or discarded by another call. After
+  an unknown outcome, reconcile before retrying with the same file, key,
+  options and prompt. Leave cleanup to the lock owner.
 - Mutating operations (`delegate`, `follow-up`, `cancel`, `archive`,
   `unarchive`) always confirm via `AskUserQuestion` before the command itself
   supplies `--yes`; no command in this plugin passes `--yes` unconditionally.

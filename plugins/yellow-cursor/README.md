@@ -85,6 +85,10 @@ asks you to confirm before the real, billable launch happens.
   error _after_ the message was actually sent — the command tells you to check
   status rather than silently retrying, and any retry you do choose to run must
   reuse that same key so it can't accidentally create a second paid run.
+- **Busy prompt file.** Wait for the active call before retrying or discarding
+  the draft. If it was interrupted, check the agent status and keep the file
+  and key. Only after confirming that no helper or CLI is still running, use
+  `rmdir` on the empty numbered directory inside `lock`, then on `lock` itself.
 - **Concurrency cap.** `delegate` checks the number of active agents for a
   repository against a limit (`--max-active`, default 3) before launching.
 - **No nested delegation.** An agent that is itself running inside a
@@ -106,6 +110,26 @@ The allowlist contains only `cursor-plan`; `cursor-delegation` remains
 the existing Cursor-native lifecycle reference. Resolve the runtime from the
 installed plugin root, never a checkout or sibling installation. No build or
 dependency install is needed for the offline plan: the runtime is committed.
+
+## Recovering a retained prompt
+
+If a send may have reached Cursor, keep the prompt and its saved key. Check
+`/cursor:status --agent-id <id> --reconcile` for the original agent, or
+`/cursor:list` if a launch returned no ID. Do not send the same request from a
+new file. A draft from an older version may have a key but no retry plan. The
+helper refuses to retry that draft because it cannot verify the original text
+and options.
+
+If a **first dry run** rejects a redacted key, repeat it without
+`--idempotency-key`. If a saved key is unreadable or redacted after an attempt,
+reconcile the earlier request before proceeding.
+
+A CLI usage error (exit 2) on the first attempt means the send never started. To
+correct invalid options, discard that draft and allocate a new one. A later
+usage error cannot resolve an earlier uncertain outcome. Once any uncertainty is
+resolved, abandon a draft by running
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" discard '<allocated prompt path>'`
+from the same checkout. This removes the local prompt and retry files.
 
 ## Limitations
 
