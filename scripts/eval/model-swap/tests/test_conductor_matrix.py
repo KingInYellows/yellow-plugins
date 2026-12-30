@@ -56,10 +56,11 @@ class ConductorTest(unittest.TestCase):
                 marketplace = json.loads((root / arm / ".claude-plugin/marketplace.json").read_bytes())
                 self.assertEqual({p["source"] for p in marketplace["plugins"]},
                                  {"./yellow-core", "./yellow-research"})
-                for path, digest in files.items():
+                self.assertTrue(files["yellow-research/scripts/start-exa.sh"]["executable"])
+                for path, entry in files.items():
                     self.assertNotIn("tests", Path(path).parts)
                     self.assertEqual(hashlib.sha256((root / arm / path).read_bytes()).hexdigest(),
-                                     digest)
+                                     entry["sha256"])
             conductor = (root / "A1" / study.ROLE).read_text()
             self.assertEqual((root / "B" / study.ROLE).read_text(),
                              conductor.replace("\nmodel: opus\n", "\nmodel: sonnet\n", 1))
@@ -71,6 +72,24 @@ class ConductorTest(unittest.TestCase):
                 plan = (root / "plans" / f"{case}.md").read_text()
                 self.assertEqual(plan.splitlines()[-1], question)
                 self.assertNotIn("Required evidence", plan)
+
+    def test_each_row_gets_a_pristine_plan_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, project = Path(tmp) / "trial", Path(tmp) / "row"
+            study.stage(root)
+            project.mkdir()
+            request = "plans/retry-delay.md"
+            study.place_plan(root, project, request)
+            self.assertEqual((project / request).read_bytes(), (root / request).read_bytes())
+            with self.assertRaises(FileExistsError):
+                study.place_plan(root, project, request)
+            for unknown in ("plans/other.md", "plugins.json"):
+                with self.assertRaisesRegex(ValueError, "Unknown plan"):
+                    study.place_plan(root, project, unknown)
+            (root / "plans/json-number.md").write_text("already annotated")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                study.place_plan(root, project, "plans/json-number.md")
+            self.assertFalse((project / "plans/json-number.md").exists())
 
     def test_unstaged_edits_cannot_enter_any_arm(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,6 +166,11 @@ class ConductorTest(unittest.TestCase):
                 extra.touch()
                 self.assertRaisesRegex(ValueError, "inventory", study.check_profile, root, "A1", rows)
                 extra.unlink()
+                script = Path(rows[1]["installPath"]) / "scripts/start-exa.sh"
+                script.chmod(0o600)
+                self.assertRaisesRegex(ValueError, "executable", study.check_profile, root, "A1", rows)
+                script.chmod(0o700)
+                study.check_profile(root, "A1", rows)
                 (root / "A1/yellow-research/README.md").write_bytes(b"edited")
                 self.assertRaisesRegex(ValueError, "digest", study.check_profile, root, "A1", rows)
 

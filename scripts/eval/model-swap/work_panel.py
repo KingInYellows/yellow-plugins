@@ -16,7 +16,8 @@ TARGETS = {"sentinel": "security-sentinel", "performance": "performance-oracle"}
 ROSTER = ("code-simplicity-reviewer", *TARGETS.values(), "polyglot-reviewer")
 # Restrict numbers to ASCII digits without changing Unicode word boundaries.
 POSITIVE_INT = r"(?a:[1-9]\d*)"
-CITATION = re.compile(rf"(?<![\w./-])(/?(?:[\w.-]+/)*[a-z]+/[a-z]+\.py):({POSITIVE_INT})\b")
+# Any path counts, so a finding about another file keeps its own location.
+CITATION = re.compile(rf"(?<![\w./-])(?=[\w-]*[./])([\w./-]+):({POSITIVE_INT})\b")
 # Two examples of each combination of positive and clean inputs. Hold the
 # other reviewer and both Sonnet peers fixed for either candidate.
 PAIRS = ((1, 13), (5, 10), (4, 11), (8, 15), (2, 14), (6, 9), (3, 12), (7, 16))

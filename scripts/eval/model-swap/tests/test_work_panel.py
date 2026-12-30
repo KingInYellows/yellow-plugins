@@ -90,6 +90,7 @@ class WorkPanelTest(unittest.TestCase):
                 self.assertFalse(hit(f"{prefix}render/pages.py:2"))
                 self.assertFalse(hit(f"{prefix}render/pages.py:4"))
         for wrong in ("contacts/report.py:2", "contacts/report.py:2 see render/pages.py:3",
+                      "README.md:2 see render/pages.py:3", "docs/Setup.md:2 breaks render/pages.py:3",
                       "other/render/pages.py:3", "../render/pages.py:3",
                       "/tmp/other/../render/pages.py:3"):
             with self.subTest(wrong=wrong):

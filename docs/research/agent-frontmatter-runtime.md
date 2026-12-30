@@ -215,9 +215,12 @@ For the reviewer, add a paired `/review:pr --report-only` comparison on the same
 fixed large change and clean twin, at R2 per case and arm. Keep project settings
 on (`--setting-sources project`) and use the default background panel. Verify
 that the adversarial reviewer sees the project rule and that the parent receives
-and uses its complete handback. Reject writes, missing dispatches, truncation,
-and any new control false positive. The focused single-child pair and the review
-corpus with empty setting sources leave this path untested.
+and uses its complete handback. Run each observation in a disposable clone with
+its own fresh Git directory. Report-only still records its findings in the local
+review ledger there, so allow that write. Reject any change to the reviewed tree
+or remote state, missing dispatches, truncation, and any new control false
+positive. The focused single-child pair and the review corpus with empty setting
+sources leave this path untested.
 
 ## Project instructions
 

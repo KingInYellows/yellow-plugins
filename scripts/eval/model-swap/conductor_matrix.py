@@ -85,17 +85,22 @@ def stage(root, reps=3):
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     plans = root / "plans"
     plans.mkdir()
+    digests = {}
     for key, question in cases.items():
-        (plans / f"{key}.md").write_text(
-            "# Interoperability plan\n\n## Overview\n\n"
-            f"This technical choice is unresolved.\n{question}\n", encoding="utf-8"
-        )
+        plan = ("# Interoperability plan\n\n## Overview\n\n"
+                f"This technical choice is unresolved.\n{question}\n").encode()
+        (plans / f"{key}.md").write_bytes(plan)
+        digests[f"plans/{key}.md"] = hashlib.sha256(plan).hexdigest()
     with (root / "matrix.tsv").open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE)
         writer.writerow(("build", "workflow", "case", "rep", "input", "min_providers",
                          "max_calls", "max_api_equiv_usd", "child_model"))
         writer.writerows(matrix(cases, reps))
-    _stage_plugins(root, commit)
+    _stage_plugins(root, commit, digests)
+
+
+def _record(content, executable):
+    return {"sha256": hashlib.sha256(content).hexdigest(), "executable": executable}
 
 
 def _stage_marketplaces(root):
@@ -107,8 +112,8 @@ def _stage_marketplaces(root):
         (directory / "marketplace.json").write_text(json.dumps(market) + "\n", encoding="utf-8")
 
 
-def _stage_plugins(root, commit):
-    """Record a digest for each deployed file, varying just the conductor pin."""
+def _stage_plugins(root, commit, plans):
+    """Record each deployed file's digest and executable bit, varying just the conductor pin."""
     _stage_marketplaces(root)
     digests = {arm: {} for arm in MODELS}
     for path, content, executable in plugin_files(commit):
@@ -118,10 +123,10 @@ def _stage_plugins(root, commit):
             value = candidate(content.decode()).encode() if arm == "B" and path == ROLE else content
             dest.write_bytes(value)
             dest.chmod(0o700 if executable else 0o600)
-            digests[arm][path] = hashlib.sha256(value).hexdigest()
+            digests[arm][path] = _record(value, executable)
     if ROLE not in digests["B"]:
         raise ValueError("Missing conductor")
-    manifest = {"commit": commit, "arms": digests}
+    manifest = {"commit": commit, "arms": digests, "plans": plans}
     (root / "plugins.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
@@ -136,9 +141,9 @@ def _check_files(directory, expected):
         if not stat.S_ISREG(mode):
             raise ValueError("Unexpected plugin file type")
         relative = path.relative_to(directory).as_posix()
-        actual[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        actual[relative] = _record(path.read_bytes(), bool(mode & stat.S_IXUSR))
     if actual != expected:
-        raise ValueError("Plugin inventory or digest differs from plugins.json")
+        raise ValueError("Plugin inventory, digest or executable bit differs from plugins.json")
 
 
 def _enabled_paths(rows):
@@ -184,16 +189,31 @@ def check_profile(root, arm, rows):
     return Path(paths["yellow-research@yellow-plugins"])
 
 
+def place_plan(root, project, request):
+    """Copy one pristine staged plan into a fresh row project, never over another."""
+    expected = json.loads((root / "plugins.json").read_bytes())["plans"].get(request)
+    data = (root / request).read_bytes() if expected else b""
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("Unknown plan or its digest differs from plugins.json")
+    target = project / request
+    target.parent.mkdir(exist_ok=True)
+    with target.open("xb") as output:
+        output.write(data)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="private fixture directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reps", type=int, default=3)
     mode.add_argument("--check-profile", choices=MODELS, help="verify plugin list JSON on stdin")
+    mode.add_argument("--place-plan", metavar="INPUT", help="copy a staged plan into the current directory")
     options = parser.parse_args()
     try:
         if options.check_profile:
             print(check_profile(options.directory, options.check_profile, json.load(sys.stdin)))
+        elif options.place_plan:
+            place_plan(options.directory, Path.cwd(), options.place_plan)
         else:
             stage(options.directory, options.reps)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:

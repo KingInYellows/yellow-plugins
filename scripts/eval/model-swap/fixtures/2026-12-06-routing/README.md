@@ -78,13 +78,14 @@ count, P1–P3 severity, path and line, problem and fix, quoted-code boundaries
 and aggregation. Compare every target notification against
 `work_panel.signal(fixture, role, case_id, reply)` using the original JSON, the
 target key and row number from `PAIRS`. The helper checks each finding's first
-citation against the defect line in the generated module. It accepts the
-relative path, `./` and `b/` prefixes, and absolute paths ending in the same two
-components. Confirm the absolute path belongs to this project. A grader must
-also inspect evidence and reject extra or misattributed claims. Reject any loss
-of retained findings, new control false positive, invented quote, file write or
-missing completion. Grade a zero count on a clean control only with a terminal
-`REVIEW_COMPLETE: 0`, optionally preceded by `No issues found.`
+citation, whatever file it names, against the defect line in the generated
+module. It accepts the relative path, `./` and `b/` prefixes, and absolute paths
+ending in the same two components. Confirm the absolute path belongs to this
+project. A grader must also inspect evidence and reject extra or misattributed
+claims. Reject any loss of retained findings, new control false positive,
+invented quote, file write or missing completion. Grade a zero count on a clean
+control only with a terminal `REVIEW_COMPLETE: 0`, optionally preceded by
+`No issues found.`
 
 The legacy PR pipeline can select these same roles. The ordinary Wave 2
 reviewers have different names. When a change reaches PR review, also compare
@@ -99,9 +100,10 @@ both `research:deep` reports and `flow:deepen-plan` annotations.
 `conductor_matrix.py` emits the four minimal plans, 48 interleaved A/A rows,
 then 24 candidate rows. It reads the questions and both plugins directly from
 one commit, excluding tests. Local edits cannot enter those inputs.
-`plugins.json` records that commit and the file hashes for each arm. A1 and A2
-must match exactly. Only the conductor's model changes in B, from Opus 5.6 to
-Sonnet 5.6 at high effort. All three arms use the same yellow-core dependency.
+`plugins.json` records that commit, the plan hashes, and each arm's file hashes
+and executable bits. A1 and A2 must match exactly. Only the conductor's model
+changes in B, from Opus 5.6 to Sonnet 5.6 at high effort. All three arms use the
+same yellow-core dependency.
 
 Use one isolated install per build and a fresh working directory for each row.
 Provide only the registered question or its single relative plan file. Confirm
@@ -135,8 +137,11 @@ Before **each** billable row, set `arm`, `workflow`, `request` (the `input`
 column), `child_model` and `min_providers` from that row. Set `row_project` to
 its fresh project. Check the enabled user installs from that directory. The
 verifier requires the selected profile's exact cache paths and both staged and
-installed file inventories and digests. Stop on a mismatch, even between A1 and
-A2. Use the verified launcher with the same profile and working directory.
+installed file inventories, digests and executable bits. For `flow:deepen-plan`,
+`--place-plan` copies the row's staged plan into its project after checking the
+recorded digest, and refuses to replace one that is already there. Stop on any
+mismatch, even between A1 and A2. Use the verified launcher with the same
+profile and working directory.
 
 ```bash
 (
@@ -146,6 +151,9 @@ A2. Use the verified launcher with the same profile and working directory.
   cd -- "$row_project"
   plugin_dir=$(claude plugin list --json |
     python3 -B "$runner_dir/conductor_matrix.py" "$study" --check-profile "$arm")
+  if [ "$workflow" = flow:deepen-plan ]; then
+    python3 -B "$runner_dir/conductor_matrix.py" "$study" --place-plan "$request"
+  fi
   python3 -B "$plugin_dir/scripts/research-budget.py" --limit 8 "$workflow" "$request"
 )
 ```
