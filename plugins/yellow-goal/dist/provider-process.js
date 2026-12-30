@@ -24,7 +24,7 @@ const SIGKILL_GRACE_MS = 5000;
  */
 exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
- *  itself ended with a pending output failure. */
+ *  itself ended with a pending failure or cancellation. */
 const PIPE_DRAIN_MS = 2000;
 function mapSpawnError(error, env) {
     if (error instanceof Error && 'code' in error) {
@@ -42,10 +42,10 @@ function mapSpawnError(error, env) {
  * deadline. Cancellation (either the signal firing or the deadline
  * elapsing) is recorded as a local cause before SIGTERM; a child that
  * ignores SIGTERM for `killGraceMs` (default {@link SIGKILL_GRACE_MS}) is
- * escalated to SIGKILL. The promise settles exactly once, on `close`, except
- * for spawn/stream errors and byte-bound overflow, which reject immediately
- * after best-effort SIGKILL. With `onOutputFailure`, an output failure instead
- * rejects on `close`, or {@link PIPE_DRAIN_MS} after the child exits if a
+ * escalated to SIGKILL. Spawn failures reject immediately. Without
+ * `onOutputFailure`, a rejected stream also rejects immediately if SIGKILL
+ * was sent. A failed signal leaves the child under supervision. Report the
+ * first failure on `close`, or {@link PIPE_DRAIN_MS} after the child exits if a
  * descendant still holds its pipes. Every timer and every active listener is
  * released at settlement; only inert no-op `error` guards stay attached so a
  * late pipe or kill() error after settlement can never surface as an
@@ -73,7 +73,7 @@ function spawnProtocolChild(opts) {
         let settled = false;
         let localCause;
         let forcedKill = false;
-        let outputFailure;
+        let pendingFailure;
         let sigkillTimer;
         let deadlineTimer;
         let drainTimer;
@@ -117,14 +117,22 @@ function spawnProtocolChild(opts) {
             removeListeners();
             action();
         };
-        function killSigkill() {
-            forcedKill = true;
+        function sendSignal(signal) {
+            if (child.pid === undefined ||
+                child.exitCode !== null ||
+                child.signalCode !== null)
+                return false;
             try {
-                child.kill('SIGKILL');
+                return child.kill(signal);
             }
-            catch {
-                // Best effort: the process may already be gone.
+            catch (error) {
+                onChildError(error);
+                return false;
             }
+        }
+        function killSigkill() {
+            forcedKill = sendSignal('SIGKILL');
+            return forcedKill;
         }
         function beginCancellation(cause) {
             if (localCause !== undefined)
@@ -135,25 +143,16 @@ function spawnProtocolChild(opts) {
         function terminate() {
             if (sigkillTimer !== undefined)
                 return;
-            try {
-                child.kill('SIGTERM');
-            }
-            catch {
-                // Best effort: the process may already be gone.
-            }
-            // A failed kill() settles at once, and nothing clears a timer after that.
-            if (settled)
+            // The child can already be gone while a descendant holds the pipes.
+            if (!sendSignal('SIGTERM'))
+                boundDrain();
+            if (settled || drainTimer !== undefined)
                 return;
             sigkillTimer = setTimeout(killSigkill, opts.killGraceMs ?? SIGKILL_GRACE_MS);
         }
         function onAbort() {
             beginCancellation('caller-cancelled');
         }
-        opts.signal.addEventListener('abort', onAbort);
-        if (opts.signal.aborted)
-            onAbort();
-        const remainingMs = opts.deadlineAt - Date.now();
-        deadlineTimer = setTimeout(() => beginCancellation('deadline'), Math.max(0, remainingMs));
         function stopIfAsked() {
             if (opts.onOutputFailure?.() === 'stop')
                 terminate();
@@ -163,7 +162,9 @@ function spawnProtocolChild(opts) {
             const { exitCode, signalCode } = child;
             if (exitCode === null && signalCode === null)
                 return;
-            if (outputFailure === undefined || drainTimer !== undefined)
+            if (pendingFailure === undefined && localCause === undefined)
+                return;
+            if (drainTimer !== undefined || settled)
                 return;
             drainTimer = setTimeout(() => {
                 onClose(exitCode, signalCode);
@@ -172,32 +173,39 @@ function spawnProtocolChild(opts) {
             }, PIPE_DRAIN_MS);
         }
         function failOutput(err) {
-            if (outputFailure !== undefined)
+            if (pendingFailure !== undefined)
                 return;
             const failure = err instanceof errors_js_1.GoalEngineError
                 ? err
                 : errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', err, redactionEnv);
-            if (opts.onOutputFailure === undefined) {
-                killSigkill();
+            // kill() can synchronously emit 'error'. Record the original failure first.
+            pendingFailure = failure;
+            if (opts.onOutputFailure === undefined && killSigkill()) {
                 finish(() => reject(failure));
                 return;
             }
-            outputFailure = failure;
             stopIfAsked();
             boundDrain();
         }
-        const onChildError = (error) => {
-            // A child that started can still report an error, from a failed kill().
-            finish(() => reject(child.pid === undefined
-                ? mapSpawnError(error, redactionEnv)
-                : errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'protocol child error, and it may still be running: ')));
-        };
+        function onChildError(error) {
+            if (child.pid === undefined) {
+                finish(() => reject(mapSpawnError(error, redactionEnv)));
+                return;
+            }
+            // A failed kill says nothing about completion. Keep the deadline, grace
+            // timer and spend tap alive. Only exit can start the pipe-drain limit.
+            if (pendingFailure === undefined) {
+                pendingFailure = errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'protocol child error: ');
+            }
+            boundDrain();
+        }
         const onStdoutData = (chunk) => {
             if (settled)
                 return;
             opts.tapStdout?.(chunk);
-            if (outputFailure !== undefined) {
-                stopIfAsked();
+            if (pendingFailure !== undefined) {
+                if (sigkillTimer === undefined)
+                    stopIfAsked();
                 return;
             }
             stdoutBytes += chunk.length;
@@ -220,7 +228,7 @@ function spawnProtocolChild(opts) {
         const onStderrData = (chunk) => {
             if (settled)
                 return;
-            if (outputFailure !== undefined) {
+            if (pendingFailure !== undefined) {
                 const all = Buffer.concat([...stderrChunks, chunk]);
                 stderrChunks.splice(0, stderrChunks.length, all.subarray(-errors_js_1.STDERR_TAIL_BYTES));
                 return;
@@ -242,7 +250,7 @@ function spawnProtocolChild(opts) {
             failOutput(errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'stderr stream error: '));
         };
         const onClose = (code, signal) => {
-            const failure = outputFailure;
+            const failure = pendingFailure;
             if (failure !== undefined) {
                 const end = signal ?? `exit ${String(code)}`;
                 finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, {
@@ -268,6 +276,11 @@ function spawnProtocolChild(opts) {
         child.stderr?.on('error', onStderrError);
         child.on('exit', boundDrain);
         child.on('close', onClose);
+        // A pre-aborted call can signal the child immediately. Listen first.
+        opts.signal.addEventListener('abort', onAbort);
+        deadlineTimer = setTimeout(() => beginCancellation('deadline'), Math.max(0, opts.deadlineAt - Date.now()));
+        if (opts.signal.aborted)
+            onAbort();
     });
 }
 function copyNonEmpty(env, source, key) {

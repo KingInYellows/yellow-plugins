@@ -80,8 +80,8 @@ export class SpendWatch {
    * spend type. Then it counts as a spend of unknown cost.
    */
   push(chunk: Buffer): void {
-    // latin1 keeps one character per byte, also across a split chunk. The
-    // fields read here are ASCII.
+    // Keep one character per byte for framing. A UTF-8 character can span
+    // chunks, so decode only after the entire bounded line has arrived.
     const lines = chunk.toString('latin1').split('\n');
     const rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -110,9 +110,12 @@ export class SpendWatch {
   }
 
   private readLine(line: string): void {
+    const bytes = Buffer.from(line, 'latin1');
     let record: unknown;
     try {
-      record = JSON.parse(line);
+      // Strip a leading BOM like the framer. Allow replacement characters
+      // only to recognize the type (including escapes) on a damaged line.
+      record = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       if (SPEND_TYPE.test(collapseWhitespace(line)))
         this.readSpend(UNREADABLE_SPEND);
@@ -120,10 +123,9 @@ export class SpendWatch {
     }
     if (!isPlainObject(record) || record['type'] !== 'run.spend') return;
     const payload = record['payload'];
-    // Strict like the framer: a record that is not UTF-8 is unreadable.
-    const readable = isUtf8(Buffer.from(line, 'latin1'));
+    // Never classify a failed attempt from a malformed UTF-8 payload.
     this.readSpend(
-      readable && isPlainObject(payload) ? payload : UNREADABLE_SPEND
+      isUtf8(bytes) && isPlainObject(payload) ? payload : UNREADABLE_SPEND
     );
   }
 

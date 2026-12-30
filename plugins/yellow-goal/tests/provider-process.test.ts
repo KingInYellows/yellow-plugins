@@ -1,14 +1,16 @@
 /**
- * Async fixed-authority transport unit coverage. Every child here is a
- * short inline `node -e` script (same pattern as spawn.test.ts) — never a
- * real engine. Deep protocol-shaped behavior (version/capabilities/run
+ * Async fixed-authority transport unit coverage. Uses short inline
+ * `node -e` scripts and a controlled child for signal races, never a real
+ * engine. Deep protocol-shaped behavior (version/capabilities/run
  * event streams) is covered in runtime-protocol.test.ts via the portable
  * fake fixture.
  */
 import type { ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,11 +22,15 @@ import {
   type ProtocolChildLimits,
 } from '../src/provider-process.js';
 
-const spawned = vi.hoisted(() => ({ last: undefined as unknown }));
+const spawned = vi.hoisted(() => ({
+  last: undefined as ChildProcess | undefined,
+  next: undefined as ChildProcess | undefined,
+}));
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>();
   const spawn = (...args: Parameters<typeof real.spawn>): ChildProcess => {
-    const child = real.spawn(...args);
+    const child = spawned.next ?? real.spawn(...args);
+    spawned.next = undefined;
     spawned.last = child;
     return child;
   };
@@ -314,39 +320,140 @@ describe('spawnProtocolChild', () => {
     });
   });
 
-  it('does not call a running child unrunnable when a kill fails', async () => {
-    const onSpawned = vi.fn();
-    const controller = new AbortController();
-    const promise = spawnProtocolChild({
-      bin: process.execPath,
-      argv: ['-e', 'setInterval(() => {}, 1000)'],
-      env: process.env,
-      deadlineAt: farFutureDeadline(),
-      signal: controller.signal,
-      limits: GENEROUS_LIMITS,
-      onSpawned,
-    });
-    const child = spawned.last as ChildProcess;
-    const kill = vi.spyOn(child, 'kill').mockImplementation(() => {
-      const error = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
-      child.emit('error', error);
-      return false;
-    });
-    const setTimer = vi.spyOn(globalThis, 'setTimeout');
-    try {
-      controller.abort();
-      // Nothing would clear a kill timer that is armed after settlement.
-      expect(setTimer).not.toHaveBeenCalled();
-      await expect(promise).rejects.toMatchObject({
-        code: 'GOAL_PROTOCOL_TRANSPORT',
-        message: expect.stringContaining('may still be running: kill EPERM'),
+  describe('failed signals', () => {
+    const makeChild = () =>
+      Object.assign(new EventEmitter(), {
+        pid: 123,
+        exitCode: null as number | null,
+        signalCode: null,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(() => false),
       });
+    let child: ReturnType<typeof makeChild>;
+    let controller: AbortController;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      controller = new AbortController();
+      child = makeChild();
+      spawned.next = child as unknown as ChildProcess;
+    });
+    afterEach(() => {
+      spawned.next = undefined;
+      vi.useRealTimers();
+    });
+    const start = (
+      extra: Partial<Parameters<typeof spawnProtocolChild>[0]> = {}
+    ) =>
+      spawnProtocolChild({
+        bin: 'fixture',
+        argv: [],
+        env: {},
+        deadlineAt: Date.now() + 1000,
+        signal: controller.signal,
+        limits: GENEROUS_LIMITS,
+        ...extra,
+      });
+
+    it('keeps the first output failure, deadline and spend tap through failed signals', async () => {
+      child.kill.mockImplementation(() => {
+        child.emit('error', new Error('kill EPERM'));
+        return false;
+      });
+      const tap = vi.fn();
+      const validate = vi.fn(() => {
+        throw new GoalEngineError('GOAL_PROTOCOL_INVALID', 'bad record');
+      });
+      const run = start({
+        tapStdout: tap,
+        onStdout: validate,
+        onOutputFailure: () => 'stop',
+        killGraceMs: 30_000,
+      });
+      child.stdout.write('invalid\n');
+      vi.advanceTimersByTime(29_999);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+      vi.advanceTimersByTime(1);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+      const spend = Buffer.from('{"type":"run.spend"}\n');
+      child.stdout.write(spend);
+      child.stderr.write(
+        '{"error":{"code":"RUN_WORKER_FAILED","message":"late"}}\n'
+      );
+      expect(tap).toHaveBeenLastCalledWith(spend);
+      expect(validate).toHaveBeenCalledTimes(1);
+      child.emit('close', 1, null);
+      await expect(run).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_INVALID',
+        message: expect.stringMatching(/^bad record; .*exit 1/),
+        localCause: 'deadline',
+        engineStderr: 'RUN_WORKER_FAILED: the worker run failed',
+      });
+    });
+
+    it('keeps supervising a probe when its immediate SIGKILL throws', async () => {
+      child.kill.mockImplementationOnce(() => {
+        throw new Error('kill ENOSYS');
+      });
+      const run = start({ limits: { ...GENEROUS_LIMITS, maxStdoutBytes: 0 } });
+      child.stdout.write('x');
+      expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+      child.stderr.write(
+        '{"error":{"code":"RUN_CANCELLED","message":"late"}}\n'
+      );
+      child.emit('close', 1, null);
+      await expect(run).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_TRANSPORT',
+        message: expect.stringContaining('stdout exceeded its byte bound'),
+        engineStderr: 'RUN_CANCELLED: the run was cancelled',
+      });
+    });
+
+    it('listens before an immediate abort and clears escalation on close', async () => {
+      controller.abort();
+      const onSpawned = vi.fn();
+      child.kill.mockImplementation(() => {
+        child.emit(
+          'error',
+          Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+        );
+        return false;
+      });
+      const run = start({ onSpawned });
       expect(onSpawned).toHaveBeenCalledTimes(1);
-    } finally {
-      setTimer.mockRestore();
-      kill.mockRestore();
-      child.kill('SIGKILL');
-    }
+      child.emit('close', 0, null);
+      await expect(run).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_TRANSPORT',
+        message: expect.stringContaining('kill EPERM'),
+        localCause: 'caller-cancelled',
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+      expect(() => child.emit('error', new Error('late'))).not.toThrow();
+    });
+
+    it.each(['before', 'after'])(
+      'bounds inherited pipes when cancellation comes %s exit',
+      async (order) => {
+        const run = start();
+        if (order === 'before') controller.abort();
+        child.exitCode = 0;
+        child.emit('exit', 0, null);
+        if (order === 'after') controller.abort();
+        // No close event. The child has exited, but a descendant holds a pipe.
+        vi.advanceTimersByTime(1999);
+        expect(child.stdout.destroyed).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(child.stdout.destroyed).toBe(true);
+        expect(child.kill.mock.calls).toEqual(
+          order === 'before' ? [['SIGTERM']] : []
+        );
+        await expect(run).resolves.toMatchObject({
+          exitCode: 0,
+          localCause: 'caller-cancelled',
+        });
+      }
+    );
   });
 
   it('redacts a synchronous spawn failure without reporting a start', async () => {

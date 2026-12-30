@@ -694,6 +694,7 @@ async function handleViolationRun(mode, start, event) {
     mode.startsWith('over-budget') ? 1.5 : 0.25,
     mode === 'over-budget' ? {} : { sequence: 9 }
   );
+  if (mode === 'late-blank-status') rejected.payload.exitClass = '\u2003';
   const unreadable = {
     'late-framing': 'not-json\n',
     'unreadable-spend': '{"type":"run.spend",oops}\n',
@@ -721,6 +722,7 @@ async function handleViolationRun(mode, start, event) {
 const VIOLATION_MODES = [
   'late-violation',
   'late-framing',
+  'late-blank-status',
   'start-violation',
   'over-budget',
   'over-budget-bad-sequence',

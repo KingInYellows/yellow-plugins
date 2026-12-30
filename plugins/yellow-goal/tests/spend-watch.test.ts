@@ -99,6 +99,44 @@ describe('SpendWatch', () => {
     expect(exceeded(output)).toBe(expected);
   });
 
+  it.each([
+    ['\u00a0', '\\u00a0'],
+    ['\u2003', '\\u2003'],
+  ])(
+    'treats literal, split and escaped blank status %j (%s) as unmetered',
+    (exitClass, escaped) => {
+      const line = spend(1, 1.01, { exitClass });
+      expect(exceeded(line.replace(exitClass, escaped))).toBe(true);
+      expect(exceeded(line)).toBe(true);
+      expect(exceeded(spend(1, 0.1, { exitClass }))).toBe(true);
+      const watch = new SpendWatch(approved, 1000);
+      for (const byte of Buffer.from(line)) watch.push(Buffer.from([byte]));
+      expect(watch.exceeded).toBe(true);
+    }
+  );
+
+  it('still counts bytes for a multibyte failed status at the size limit', () => {
+    const line = Buffer.from(spend(1, 1.5, { exitClass: 'échec' }));
+    const exact = new SpendWatch(approved, line.length);
+    const tooSmall = new SpendWatch(approved, line.length - 1);
+    exact.push(line);
+    tooSmall.push(line);
+    expect(exact.exceeded).toBe(false);
+    expect(tooSmall.exceeded).toBe(true);
+  });
+
+  it('handles a split leading BOM like the JSON Lines framer', () => {
+    const watch = new SpendWatch(approved, 1000);
+    for (const byte of Buffer.from('\ufeff' + spend(1, 0.1)))
+      watch.push(Buffer.from([byte]));
+    expect(watch.exceeded).toBe(false);
+    const blank = spend(2, 0.1, { exitClass: '\u2003' });
+    watch.push(
+      Buffer.from('\ufeff' + blank.replace('run.spend', 'run\\u002espend'))
+    );
+    expect(watch.exceeded).toBe(true);
+  });
+
   it('allows one v2 spend and flags a second', () => {
     expect(exceeded(spend(undefined, null), { maxAttempts: 1 })).toBe(false);
     expect(exceeded(spend(undefined, 0).repeat(2), { maxAttempts: 1 })).toBe(
