@@ -609,7 +609,7 @@ def main(argv=None):
     r = sub.add_parser("run")
     r.add_argument("--work", required=True)
     r.add_argument("--claude", default="claude")
-    r.add_argument("--model", default="claude-sonnet-5-5",
+    r.add_argument("--model", default="claude-sonnet-5-6",
                    help="parent session model; it only launches the workflow")
     r.add_argument("--timeout", type=int, default=2700, help="seconds")
     d = sub.add_parser("render")
