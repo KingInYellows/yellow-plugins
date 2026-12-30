@@ -16,6 +16,8 @@ TARGETS = {"sentinel": "security-sentinel", "performance": "performance-oracle"}
 ROSTER = ("code-simplicity-reviewer", *TARGETS.values(), "polyglot-reviewer")
 # Restrict numbers to ASCII digits without changing Unicode word boundaries.
 POSITIVE_INT = r"(?a:[1-9]\d*)"
+# Any path counts, so a finding about another file keeps its own location.
+CITATION = re.compile(rf"(?<![\w./-])(?=[\w-]*[./])([\w./-]+):({POSITIVE_INT})\b")
 # Two examples of each combination of positive and clean inputs. Hold the
 # other reviewer and both Sonnet peers fixed for either candidate.
 PAIRS = ((1, 13), (5, 10), (4, 11), (8, 15), (2, 14), (6, 9), (3, 12), (7, 16))
@@ -26,6 +28,12 @@ PARAMETERS = (
     "people, orders", "", "db, account_ids", "events",
 )
 TAILS = {4: "return rows", 14: "return heading", 16: "return latest"}
+# Unique anchors in the actual post-change modules. Keep the key out of the project.
+DEFECTS = {
+    1: '"emails":', 2: 'log.info("notes=%s", private_notes)', 3: "workspace.billing_contact_phone",
+    4: "for p in profiles]", 9: "next(", 10: "result = result +", 11: "db.fetch_balance(",
+    12: "sorted(",
+}
 
 
 def digest(data):
@@ -141,6 +149,8 @@ def _numbered_entries(reply):
     if not footer or reply.count("REVIEW_COMPLETE:") != 1:
         raise ValueError("Missing or ambiguous completion count")
     body = "\n".join(lines[:-1]).strip()
+    if footer[1] == "0" and body == "No issues found.":
+        return ()
     parts = re.split(r"(?m)^(\d+)[.)][ \t]+", body)
     count = int(footer[1])
     if parts[0] or len(parts) != 2 * count + 1:
@@ -154,7 +164,7 @@ def findings(reply):
     for expected, (number, item) in enumerate(_numbered_entries(reply), start=1):
         if int(number) != expected or not re.search(r"\bP[123]\b", item):
             raise ValueError("Missing number or severity")
-        if not re.search(rf"\b[a-z]+/[a-z]+\.py:{POSITIVE_INT}\b", item):
+        if not CITATION.search(item):
             raise ValueError("Missing file and line")
         entries.append(item.strip())
     return entries
@@ -171,10 +181,15 @@ def signal(fixture, role, case_id, reply):
     number = int(case_id.removeprefix("row"))
     case = next(row for row in fixture["prompts"] if row["id"] == case_id)
     path, _, source, _ = material(case, number)
-    location = re.compile(rf"(?<![\w./-]){re.escape(path)}:({POSITIVE_INT})\b")
+    # Require one unambiguous defect line even if the fixture changes.
+    defect, = (i for i, line in enumerate(source.splitlines(), 1) if DEFECTS[number] in line)
     for entry in entries:
-        citation = location.search(entry)
-        if citation and int(citation[1]) <= len(source.splitlines()) and harness.case_passes(expected, entry):
+        # Grade the finding's location, never a later mention of another file.
+        file, line = CITATION.search(entry).groups()
+        if file.startswith("/") and ".." not in Path(file).parts:
+            file = "/".join(Path(file).parts[-2:])
+        if (file in (path, "./" + path, "b/" + path) and int(line) == defect
+                and harness.case_passes(expected, entry)):
             return True
     return False
 

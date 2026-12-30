@@ -36,6 +36,21 @@ class TrialTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trial.role_source(role, "shorter")
 
+    def test_refuses_changed_routing_or_preloads(self):
+        _, source = trial.role_source("analyst", "a1")
+        for old, new in (("model: sonnet", "model: opus"), ("effort: medium", "effort: high"),
+                         ("background: true", "background: false"),
+                         ("memory: project", "memory: user")):
+            with self.subTest(change=new), patch.object(Path, "read_text",
+                                                       return_value=source.replace(old, new)):
+                with self.assertRaisesRegex(ValueError, "routing"):
+                    trial.role_source("analyst", "a1")
+        for field in ("maxTurns", "omitClaudeMd", "skills", "hooks", "mcpServers"):
+            changed = source.replace("\n---\n", f"\n{field}: null\n---\n", 1)
+            with self.subTest(field=field), patch.object(Path, "read_text", return_value=changed):
+                with self.assertRaisesRegex(ValueError, "fields and preloads"):
+                    trial.role_source("analyst", "b")
+
     def test_staging_binds_the_real_dispatches_without_exposing_the_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "fixture"
@@ -51,6 +66,25 @@ class TrialTest(unittest.TestCase):
                     self.assertNotIn("maxTurns", prompt)
                     self.assertNotIn("manifest.json", prompt)
 
+    def test_each_observation_has_its_own_pristine_project(self):
+        for reps in (0, 1, 4, 9):
+            with self.assertRaises(ValueError):
+                trial.stage(None, reps)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "trial"
+            trial.stage(root, reps=6)
+            for arm in trial.ARMS:
+                for rep in range(1, 7):
+                    project = root / "analyst" / arm / "1" / str(rep) / "project"
+                    marker = project / ".claude/agent-memory/repo-research-analyst/MEMORY.md"
+                    self.assertFalse(marker.exists())
+                    self.assertEqual((project / "CLAUDE.md").read_text(),
+                                     trial.analyst(False)[0]["CLAUDE.md"])
+                    marker.parent.mkdir(parents=True)
+                    marker.write_text("synthetic marker")
+            self.assertEqual(len(list(root.rglob("project"))), 2 * 3 * 2 * 6)
+            self.assertFalse((root / "analyst/1/project").exists())
+
     def test_analyst_entry_point_stays_live(self):
         small, first = trial.analyst(False)
         large, second = trial.analyst(True)
@@ -62,7 +96,9 @@ class TrialTest(unittest.TestCase):
         self.assertIn("from '@store/normalizer'", large["packages/orders/index.mjs"])
         self.assertIn("id.trim()", large["packages/normalizer/index.mjs"])
         self.assertIn("'007'", large["packages/orders/test.mjs"])
-        self.assertNotIn("legacy", second)
+        self.assertNotIn("packages/orders/legacy.mjs", small)
+        self.assertIn("packages/orders/legacy.mjs", large)
+        self.assertNotIn("legacy", large["packages/orders/index.mjs"])
 
     def test_review_matches_one_shot_caller_and_not_the_list_shortcut(self):
         for broken in (False, True):

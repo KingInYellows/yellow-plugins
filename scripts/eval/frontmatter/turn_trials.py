@@ -25,7 +25,9 @@ def role_source(role, arm):
     path = f"{plugin}/agents/{group}/{name}.md"
     text = (ROOT / "plugins" / path).read_text(encoding="utf-8")
     meta, _ = command_frontmatter(text, path)
-    if (meta.get("model"), meta.get("effort"), meta.get("background")) != (model, effort, True):
+    memory = "project" if role == "analyst" else None
+    if (meta.get("model") != model or meta.get("effort") != effort
+            or meta.get("background") is not True or meta.get("memory") != memory):
         raise ValueError(f"Recheck routing for {name}")
     if {"maxTurns", "omitClaudeMd", "skills", "hooks", "mcpServers"}.intersection(meta):
         raise ValueError(f"Recheck fields and preloads for {name}")
@@ -146,7 +148,26 @@ def reviewer(broken):
     return after, prompt
 
 
-def stage(root):
+def _stage_trials(role, reps, save):
+    plugin, group, name, _, _ = ROLES[role]
+    for case, hard in enumerate((False, True), 1):
+        files, task = analyst(hard) if role == "analyst" else reviewer(hard)
+        # Project memory belongs to one observation, even across A/A repeats.
+        for arm in ARMS:
+            for rep in range(1, reps + 1):
+                for path, content in files.items():
+                    save(f"{role}/{arm}/{case}/{rep}/project/{path}", content)
+        prompt = (
+            f"Delegate this task once to {plugin}:{group}:{name} in the background. "
+            "Wait for the final notification. Return its entire result unchanged. "
+            "Keep the project read-only and use no external services.\n\n" + task
+        )
+        save(f"{role}/{case}/prompt.txt", prompt)
+
+
+def stage(root, reps=3):
+    if reps < 3 or reps % 3 or (reps // 3) & (reps // 3 - 1):
+        raise ValueError("Use R3 or successive doublings")
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     hashes = {}
 
@@ -156,26 +177,19 @@ def stage(root):
         path.write_text(content, encoding="utf-8")
         hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
 
-    for role, (plugin, group, name, _, _) in ROLES.items():
+    for role, (plugin, *_) in ROLES.items():
         for arm in ARMS:
             path, content = role_source(role, arm)
             save(f"{role}/{arm}/{path}", content)
             manifest = {"name": plugin, "version": "1.0.0", "description": "Turn trial"}
             save(f"{role}/{arm}/{plugin}/.claude-plugin/plugin.json", json.dumps(manifest) + "\n")
-        for case, hard in enumerate((False, True), 1):
-            files, task = analyst(hard) if role == "analyst" else reviewer(hard)
-            for path, content in files.items():
-                save(f"{role}/{case}/project/{path}", content)
-            prompt = (
-                f"Delegate this task once to {plugin}:{group}:{name} in the background. "
-                "Wait for the final notification. Return its entire result unchanged. "
-                "Keep the project read-only and use no external services.\n\n" + task
-            )
-            save(f"{role}/{case}/prompt.txt", prompt)
+        _stage_trials(role, reps, save)
     (root / "manifest.json").write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new private output directory")
-    stage(parser.parse_args().directory)
+    parser.add_argument("--reps", type=int, default=3)
+    options = parser.parse_args()
+    stage(options.directory, options.reps)
