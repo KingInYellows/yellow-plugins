@@ -38,12 +38,10 @@ permissions: {}
 jobs:
   linear-link:
     name: linear-link
-    # Bot PRs (the Changesets "chore: version packages" PR, Graphite merge
-    # queue drafts on gtmq_* branches) carry no Linear reference by design.
-    # A skipped job still satisfies a required status check.
-    if: >-
-      github.event.pull_request.user.type != 'Bot' &&
-      !startsWith(github.event.pull_request.head.ref, 'gtmq_')
+    # Bot PRs (the Changesets "chore: version packages" PR) carry no Linear
+    # reference by design. A skipped job still satisfies a required status
+    # check.
+    if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
