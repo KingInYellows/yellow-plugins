@@ -1,7 +1,7 @@
 ---
 name: council
 # prettier-ignore
-description: "On-demand cross-lineage code review fanning out to an in-process Claude reviewer plus the Codex (via yellow-codex), Gemini, and OpenCode CLIs in parallel for advisory consensus. Modes: plan | review | debug | question."
+description: "Ask a cross-model panel for advisory consensus on a plan, code review, debugging task or question using Claude, Gemini and OpenCode, plus Codex for code reviews."
 argument-hint: '<plan|review|debug|question> [args]'
 allowed-tools:
   - Bash
