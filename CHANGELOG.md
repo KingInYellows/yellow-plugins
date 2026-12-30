@@ -13,6 +13,111 @@ and this project adheres to
 
 ---
 
+## [2.1.49] - 2026-12-30
+
+### Upgrade notes
+
+- **yellow-review 4.3.3**: update every machine and session that shares a clone
+  at the same time. An older version can erase findings that this one keeps when
+  a pull request reopens.
+- **yellow-linear 2.3.8 and yellow-devin 3.0.14**: update them together. The
+  hand-off that keeps issue text out of a Devin session's options needs both.
+- **yellow-codex 0.7.1 and yellow-council 0.7.4**: update them together.
+  `/council review` skips Codex when the installed yellow-codex is too old to
+  work from a private copy of the files.
+
+### Security
+
+- **yellow-devin 3.0.14, yellow-cursor 0.3.1 and yellow-linear 2.3.8** pass
+  prompts, messages and issue text to Devin and Cursor through a file instead of
+  shell source. `/linear:delegate` removes credentials from an https origin URL
+  first, and issue text that mentions `--tags` or `--max-acu` can no longer
+  change a Devin session's tags or spending cap.
+- **yellow-goal 0.5.3** withholds an engine message that is too long to check
+  for credentials, and redacts unexpected run errors.
+- **yellow-codex 0.7.1** refuses a `/codex:rescue` proposal that names a path
+  outside the working tree or inside `.git`.
+- **yellow-docs 1.5.4** makes `/docs:audit` and `/docs:generate` refuse a file
+  target that is a symbolic link.
+
+### Added
+
+- **yellow-core 3.2.0** adds the `delegation-preview` skill. It turns a chat or
+  a plan into a brief for a local agent and lets you pick the recipient and
+  mode. It does not start a worker or contact Linear.
+- **yellow-core 3.2.0** adds a helper that prepares a separate worktree for a
+  local agent, with the unfinished files you select, and recovers a patch of
+  only that agent's edits.
+- **yellow-core 3.2.0** adds a manual check of the branch, commit and Linear
+  line before you submit. It stops when the line would be hidden inside an HTML
+  example.
+
+### Changed
+
+- **Eleven plugins** have shorter descriptions that lead with the task, so
+  Claude can pick the right entry: yellow-agy, yellow-browser-test,
+  yellow-codex, yellow-council, yellow-cursor, yellow-debt, yellow-devin,
+  yellow-linear, yellow-research, yellow-ruvector and yellow-semgrep. Many agent
+  and command instructions are also clearer, and most plugin docs were refreshed
+  to match the code.
+- **yellow-core 3.2.0** tracks `/flow:work` steps only in the plan file's own
+  checkboxes.
+- **yellow-review 4.3.3** no longer accepts a `merge-approved` label added in
+  the same second as a push, or one added before the commit came back to the
+  branch. Remove the label and add it again to approve.
+- **yellow-council 0.7.4** compares `/council review` without `--base` against
+  the remote's default branch when the upstream is the pushed copy of your
+  branch, so commits you already pushed are reviewed too. If the remote's
+  default branch can't be found, it tries `main` and then the upstream; pass
+  `--base` to choose.
+
+### Fixed
+
+- **yellow-cursor 0.3.1 and yellow-devin 3.0.14** make retries safer.
+  Overlapping Cursor follow-ups no longer send the same prompt twice, a retry
+  with a different prompt or agent is refused, and an uncertain send to Devin
+  asks before it sends again.
+- **yellow-review 4.3.3** keeps pending findings and dismissals when a pull
+  request reopens, when a write is interrupted and when Ctags is unavailable. A
+  failed record write now blocks a clean merge verdict.
+- **yellow-goal 0.5.3** keeps watching the spend of a running engine when a stop
+  signal fails, and requests a stop when a target-bound run reports a spend it
+  cannot read.
+- **yellow-core 3.2.0** reads finished `/flow:work` steps from the original
+  commits, so local Git replacements or trailer settings can't hide or add one.
+  Undoing a Codex rescue is refused after you switch from one detached commit to
+  another.
+- **yellow-core 3.2.0** makes `/flow:review` retry once when GitHub or the
+  remote can't be read, and report files whose owner it can't tell.
+- **yellow-codex 0.7.1** skips and reports a file that was saved after the
+  rescue check, and still applies the others.
+- **yellow-codex 0.7.1, yellow-council 0.7.4 and yellow-core 3.2.0** give
+  temporary files a random name on macOS too, so parallel runs no longer
+  collide.
+- **yellow-ruvector 2.1.5** still starts a session when Git or the store is
+  slow, without recall if it can't identify the store, and keeps the last good
+  recall cache when a refresh fails. Without `flock`, it clears a refresh lock
+  left by a process that has exited.
+- **yellow-core 3.2.0, yellow-morph 1.3.7, yellow-ruvector 2.1.5 and
+  yellow-browser-test 1.1.16** close races in their background and install
+  locks.
+- **yellow-debt 1.9.10, yellow-semgrep 4.2.14, yellow-browser-test 1.1.16 and
+  yellow-ruvector 2.1.5** stop losing findings, drafts and queued memories after
+  a failed step. `/semgrep:fix` commits only the fixed file, exactly as shown,
+  and with Graphite it now also submits the branch.
+- **yellow-docs 1.5.4** makes `/docs:refresh` stop when no commit is as old as
+  the date you give, and checks a saved draft against its preview.
+- **yellow-ci 1.5.18** rejects runner names with consecutive dots in placement
+  previews.
+- **gt-workflow 2.3.1** no longer asks about a Linear line on branches such as
+  `chore/node-20-upgrade` when trunk's commits link only to other team keys.
+
+**github-workflow 0.8.1, yellow-composio 3.0.5, yellow-jules 0.4.4,
+yellow-research 5.3.2 and yellow-agy 0.2.5** change only instructions,
+descriptions or docs.
+
+---
+
 ## [2.1.48] - 2026-12-23
 
 ### Security

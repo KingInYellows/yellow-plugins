@@ -1,5 +1,93 @@
 # Changelog
 
+## 2.1.5
+
+### Patch Changes
+
+- [#2219](https://github.com/KingInYellows/yellow-plugins/pull/2219)
+  [`0898c25`](https://github.com/KingInYellows/yellow-plugins/commit/0898c25a6f2e64c512d158ba120aca1de6c4ff30)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify memory
+  retries and seeding safeguards. Fence solution documents, preserve the rules
+  for retries and fresh sessions, and check store identity before seeding.
+
+- [#2259](https://github.com/KingInYellows/yellow-plugins/pull/2259)
+  [`bafb65c`](https://github.com/KingInYellows/yellow-plugins/commit/bafb65c1b27ff61940e7b665c32d2bedfbb82981)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep install
+  and model locks exclusive during stale recovery. Preserve the next owner's
+  lock if background handoff fails, including on macOS Bash 3.2.
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2182](https://github.com/KingInYellows/yellow-plugins/pull/2182)
+  [`efec238`](https://github.com/KingInYellows/yellow-plugins/commit/efec23896d8d7690775b351f281121ec06ebcdd9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close narrow
+  races in the background locks.
+  - The compound drain and capture locks are released only by the run that holds
+    them. A drain or capture that ran past the stale limit no longer removes the
+    lock of the session that replaced it, and a symlink at a lock path is
+    removed without touching what it points to.
+  - The Morph and ruvector install locks appear with their owner's pid already
+    in them, so a paused installer can't lose its lock or overwrite the next
+    one's.
+  - Clearing a stale Morph install lock leaves it alone when another install has
+    taken it in the meantime.
+
+- [#2290](https://github.com/KingInYellows/yellow-plugins/pull/2290)
+  [`2816fb3`](https://github.com/KingInYellows/yellow-plugins/commit/2816fb327551ffc6061e524f1078e54643217da2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Give parallel
+  edits time to acquire the session lock in the co-edit test on busy runners.
+
+- [#2263](https://github.com/KingInYellows/yellow-plugins/pull/2263)
+  [`365451c`](https://github.com/KingInYellows/yellow-plugins/commit/365451cd5ca3eb1407c007fbadc4c1f3bcdb9645)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Document and
+  test cancellation after an interrupted flush. Cancellation keeps the queue
+  intact, including pending retries and entries added during the flush.
+
+- [#2298](https://github.com/KingInYellows/yellow-plugins/pull/2298)
+  [`87a2a47`](https://github.com/KingInYellows/yellow-plugins/commit/87a2a477cb22fcf19d4f75bb4803c62fe1f4d670)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Discard a
+  recall refresh when the worker detects a change to the store or its worktree
+  link. If the initial key lookup fails, SessionStart skips cached recall and
+  refresh and logs one warning without exposing paths or memories. Existing
+  valid cache keys stay unchanged.
+
+- [#2307](https://github.com/KingInYellows/yellow-plugins/pull/2307)
+  [`9c847f9`](https://github.com/KingInYellows/yellow-plugins/commit/9c847f9324f462b1797d7c12d0d428f0a787a47a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep the last
+  readable recall cache when a worker returns multiple documents, exceeds 65,536
+  bytes after normalization, or finishes after a newer launch. Let sessions
+  start if Git discovery, store validation or the timeout utility stalls. Keep
+  both GNU and BSD identity checks from holding the response pipe open. Leave
+  missing and dangling links alone on timeout. Keep cached context available if
+  the refresh stamp check stalls. Protect a paused publisher through the cache
+  rename and release the hook response even when store lookup stays blocked. On
+  systems without `flock`, remove a refresh lock left by a process that has
+  exited.
+
+- [#2221](https://github.com/KingInYellows/yellow-plugins/pull/2221)
+  [`b5c891b`](https://github.com/KingInYellows/yellow-plugins/commit/b5c891bf0734e68a414b12da37f401b426790dc2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-ruvector descriptions and lead with the task that selects each entry.
+  Distinguish semantic code search from memory recall, indexing and co-edit
+  history.
+
 ## 2.1.4
 
 ### Patch Changes

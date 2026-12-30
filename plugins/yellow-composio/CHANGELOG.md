@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.5
+
+### Patch Changes
+
+- [#2213](https://github.com/KingInYellows/yellow-plugins/pull/2213)
+  [`4569159`](https://github.com/KingInYellows/yellow-plugins/commit/4569159f3ed0a5b9ded16f3857f874687a6fc92e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep the
+  Composio status check discovery only. Use ToolSearch alone to check
+  availability without consuming a Composio call.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 3.0.4
 
 ### Patch Changes

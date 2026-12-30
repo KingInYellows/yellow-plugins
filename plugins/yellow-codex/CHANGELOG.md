@@ -1,5 +1,69 @@
 # yellow-codex
 
+## 0.7.1
+
+### Patch Changes
+
+- [#2287](https://github.com/KingInYellows/yellow-plugins/pull/2287)
+  [`a2f7b16`](https://github.com/KingInYellows/yellow-plugins/commit/a2f7b169d6981c081a6185c5fe2017fd3103bd4c)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Check that
+  failed Codex reviews report the expected verdict and never hand off a file for
+  the next step.
+
+- [#2262](https://github.com/KingInYellows/yellow-plugins/pull/2262)
+  [`b4df892`](https://github.com/KingInYellows/yellow-plugins/commit/b4df892f245593878e98f99d35c2a5bc754631d8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refuse
+  ambiguous missing rescue paths when a subdirectory or Git diff prefix could
+  hide a save to an existing file. Explain how to handle skipped edits.
+
+- [#2210](https://github.com/KingInYellows/yellow-plugins/pull/2210)
+  [`c882c5d`](https://github.com/KingInYellows/yellow-plugins/commit/c882c5d78323c78ddcbadbbadc4c2068c19c92a9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - State read-only
+  Codex roles and output contracts once. Keep agent output fenced and tagged.
+  Validate the base ref before shell substitution and pass rescue text as data.
+
+- [#2185](https://github.com/KingInYellows/yellow-plugins/pull/2185)
+  [`70b413a`](https://github.com/KingInYellows/yellow-plugins/commit/70b413a1ec09a4c0f053060d5c87c0cf89511b41)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/council review` no longer lets Codex read files saved while it runs: with a
+  pinned commit, `codex-reviewer` gives Codex a private copy of the touched
+  files as committed, and takes `AGENTS.md` from the base. `/council` skips
+  Codex when the installed yellow-codex is too old to do that, and each scope
+  step prints its own `CODEX_SCOPE=` word.
+
+  An isolated Codex run turns web search off when the system config is a folder,
+  also when `awk` is gawk.
+
+- [#2170](https://github.com/KingInYellows/yellow-plugins/pull/2170)
+  [`140bd26`](https://github.com/KingInYellows/yellow-plugins/commit/140bd2660178bb87865cd63e8e850899525b69ee)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Temporary files
+  get a random name on macOS too. `mktemp` templates in the Codex and council
+  agents, `/codex:*`, `/council` and the debugging skill now end in their X's;
+  stock macOS used a suffixed template such as `name-XXXXXX.txt` literally, so a
+  second or parallel run would fail or share the file. When a council reviewer
+  cannot write its fenced output file, `/council` now records `ERROR` for it
+  instead of a vote with no evidence behind it.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2191](https://github.com/KingInYellows/yellow-plugins/pull/2191)
+  [`3828f0b`](https://github.com/KingInYellows/yellow-plugins/commit/3828f0b26b74bbf15a143a9442c55d899e544e3f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/codex:rescue`
+  checks each file again right before its first edit. A file that was saved
+  after the state check is skipped and reported, and the others are still
+  applied. A proposal that names a path outside the working tree or inside
+  `.git` is refused.
+
+- [#2230](https://github.com/KingInYellows/yellow-plugins/pull/2230)
+  [`2e94d85`](https://github.com/KingInYellows/yellow-plugins/commit/2e94d85af767d8b39f2f432f10b09a1749999c66)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-codex descriptions and lead with the task that selects each entry.
+  Distinguish a Codex review from debugging, analysis, setup and council
+  requests.
+
 ## 0.7.0
 
 ### Minor Changes

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.18
+
+### Patch Changes
+
+- [#2212](https://github.com/KingInYellows/yellow-plugins/pull/2212)
+  [`a4e608a`](https://github.com/KingInYellows/yellow-plugins/commit/a4e608aadbc18d451b805e7eca752741b999d19d)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify CI
+  artifact handling and runner selection. Keep the artifact fences, redaction
+  rules and canonical runner config format. Name the diagnostics agent for F02,
+  F04 and F09.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2280](https://github.com/KingInYellows/yellow-plugins/pull/2280)
+  [`502daab`](https://github.com/KingInYellows/yellow-plugins/commit/502daabe37217a480932c98afca9e52e6d2bc585)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Runner
+  placement previews reject names containing consecutive dots, as the inventory
+  check already requires. The setup guide explains how missing routing hints
+  affect recommendations.
+
 ## 1.5.17
 
 ### Patch Changes

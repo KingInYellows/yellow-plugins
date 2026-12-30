@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.3.1
+
+### Patch Changes
+
+- [#2169](https://github.com/KingInYellows/yellow-plugins/pull/2169)
+  [`b8a2d09`](https://github.com/KingInYellows/yellow-plugins/commit/b8a2d09bcc4a59fddc73cbb900b2a04238ad45e3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Fix the
+  hand-off from `/linear:delegate` to `/devin:delegate`.
+  - Issue text that mentions `--tags` or `--max-acu` can no longer change the
+    session's tags or spending cap: options now come first, and everything after
+    a standalone `--` is the prompt.
+  - A long issue is shortened to 7000 characters for Devin, so the repository
+    context that `/devin:delegate` adds still fits its limit of 8000.
+  - The duplicate check finds active sessions by Linear issue tag, so another
+    issue's session is no longer offered. Titles now start with the issue ID.
+  - `linear-pr-linker` names the pull request when it asks about a lowercase
+    issue ID, and stops if a different branch is checked out when it runs again.
+
+  In gt-workflow, `smart-submit` no longer asks about a Linear line on branches
+  such as `chore/node-20-upgrade` when trunk's commits link only to other team
+  keys. On Codex, which has no question tool, it asks with a numbered list.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2301](https://github.com/KingInYellows/yellow-plugins/pull/2301)
+  [`59d7161`](https://github.com/KingInYellows/yellow-plugins/commit/59d71618d561751cf2a7ab178ccc7e9e64f3e9da)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Document the
+  branch and issue arguments for `--linear-line`, including how to omit a line.
+  Explain how to submit existing commits with the GitHub adapter or Graphite
+  settings and when to check resume trailers. The Graphite guide now checks for
+  remote commits missing from the local branch before any restack.
+
 ## 2.3.0
 
 ### Minor Changes
