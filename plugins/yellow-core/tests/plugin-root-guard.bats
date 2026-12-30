@@ -77,8 +77,20 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
   each_guard 'C:' 1 'Unsupported plugin path: C:'
 }
 
+@test "every guard refuses a linked plugin root" {
+  SHELL_OS=msys
+  mv "$ROOT" "$ROOT-real"
+  each_guard "$ROOT-real" 0 "loaded $ROOT-real"
+  ln -s yellow-core-real "$ROOT"
+  each_guard 'C:\Users\a b\yellow-core' 1 ''
+  each_guard 'C:/Users/a b/yellow-core' 1 ''
+  each_guard "$ROOT" 1 ''
+}
+
 @test "a final slash or backslash cannot conceal a linked plugin root" {
   SHELL_OS=msys
+  # The statusline guards refuse a final separator before they check for links.
+  GUARDS=(0)
   mv "$ROOT" "$ROOT-real"
   ln -s yellow-core-real "$ROOT"
   each_guard 'C:\Users\a b\yellow-core\' 1 ''
