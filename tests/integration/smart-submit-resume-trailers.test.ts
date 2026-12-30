@@ -67,6 +67,11 @@ function run(shell: string, script: string): string {
   return `${r.stdout}${r.stderr}`;
 }
 
+// A command can change the commit and still exit with a failure.
+function runCommit(shell: string, script: string): void {
+  execFileSync(shell, ['-c', `set -Ce\n${script}`], { cwd: repo, env });
+}
+
 function resumeSteps(): unknown {
   const out = execFileSync(
     process.execPath,
@@ -88,8 +93,9 @@ beforeEach(() => {
     `#!/bin/sh
 case "$1" in
   trunk) [ -z "$GT_TRUNK_FAILS" ] || exit 1; echo main ;;
+  create) git switch -q -c "$2" || exit 1; shift 2; exec git commit -q --allow-empty "$@" ;;
   modify) shift; exec git commit -q --allow-empty --amend "$@" ;;
-  commit) shift 2; exec git commit -q --allow-empty --amend "$@" ;;
+  commit) [ "$2" = amend ] || exit 9; shift 2; exec git commit -q --amend "$@" ;;
   *) exit 9 ;;
 esac
 `
@@ -117,9 +123,68 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+describe.each(SHELLS)('gt-amend message choices under %s', (shell) => {
+  it.each([
+    'plugins/gt-workflow/skills/gt-amend/SKILL.md',
+    'plugins/gt-workflow/codex/skills/gt-amend/SKILL.md',
+  ])('distinguishes the default from a replacement in %s', (skill) => {
+    const trailer = `Flow-Work-Step: ${PLAN}#1`;
+    const link = 'Closes TEAM-42';
+    const original = `feat: first\n\n${link}\n\n${trailer}`;
+    commit(original);
+    // An unchanged message alone would also pass if the command did nothing.
+    writeFileSync(join(repo, 'change.txt'), 'fix\n');
+    git('add', '--', 'change.txt');
+    const staged = git('write-tree');
+    runCommit(shell, block(skill, 'gt commit amend --no-edit'));
+    expect(git('rev-parse', 'HEAD^{tree}')).toBe(staged);
+    expect(git('log', '-1', '--format=%B').trim()).toBe(original);
+    expect(resumeSteps()).toEqual([1]);
+
+    // Supply a replacement just as an operator would. The command itself
+    // cannot restore a trailer left out of the supplied message.
+    const replace = block(skill, '<new message>');
+    const revised = `feat: revised\n\n${link}`;
+    runCommit(shell, replace.replace('<new message>', revised));
+    expect(git('log', '-1', '--format=%B').trim()).toBe(revised);
+    expect(resumeSteps()).toEqual([]);
+    runCommit(
+      shell,
+      replace.replace('<new message>', revised + '\n\n' + trailer)
+    );
+    expect(resumeSteps()).toEqual([1]);
+  });
+});
+
 describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
   describe.each(SKILLS)('%s', (skill) => {
     const carry = (): string => run(shell, block(skill, 'interpret-trailers'));
+
+    it('carries only the amended tip and recovers earlier steps from history', () => {
+      commit(`feat: one\n\nFlow-Work-Step: ${PLAN}#1`);
+      const first = git('rev-parse', 'HEAD');
+      commit(`feat: two\n\nFlow-Work-Step: ${PLAN}#2`);
+      writeFileSync(msgFile, 'feat: revised\n\nCloses TEAM-42\n');
+      expect(carry()).toContain('resume lines: ok');
+      runCommit(shell, block(skill, 'gt modify -m'));
+      expect(git('rev-parse', 'HEAD^')).toBe(first);
+      expect(git('log', '-1', '--format=%B').trim()).toBe(
+        `feat: revised\n\nCloses TEAM-42\n\nFlow-Work-Step: ${PLAN}#2`
+      );
+      expect(resumeSteps()).toEqual([1, 2]);
+    });
+
+    it('creates a branch on the trunk tip with the supplied message', () => {
+      git('switch', '-q', 'main');
+      const trunk = git('rev-parse', 'main');
+      writeFileSync(msgFile, 'feat: first change\n');
+      const name = '<GW_BRANCH_PREFIX><branch-name>';
+      runCommit(shell, block(skill, name).replace(name, 'feat/new'));
+      expect(git('branch', '--show-current').trim()).toBe('feat/new');
+      expect(git('rev-parse', 'HEAD^')).toBe(trunk);
+      expect(git('log', '-1', '--format=%B').trim()).toBe('feat: first change');
+      expect(resumeSteps()).toEqual([]);
+    });
 
     it.each(['gt modify -m', 'gt commit amend -m'])(
       'keeps every step through `%s`, after the Linear line',
@@ -127,13 +192,15 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
         commit(
           `feat: work\n\nPart of CLAUDE-1\n\nFlow-Work-Step: ${PLAN}#1\nFlow-Work-Step: ${PLAN}#2`
         );
+        writeFileSync(join(repo, 'change.txt'), 'fix\n');
+        git('add', '--', 'change.txt');
         // CRLF, as the Write tool can emit on WSL2.
         writeFileSync(
           msgFile,
           'feat: final\r\n\r\n- body\r\n\r\n## New concepts\r\n\r\nA term.\r\n\r\n---\r\n\r\nPart of CLAUDE-1\r\n'
         );
         expect(carry()).toContain('resume lines: ok');
-        run(shell, block(skill, command));
+        runCommit(shell, block(skill, command));
         expect(git('log', '-1', '--format=%B').trim()).toBe(
           `feat: final\n\n- body\n\n## New concepts\n\nA term.\n\n---\n\nPart of CLAUDE-1\n\nFlow-Work-Step: ${PLAN}#1\nFlow-Work-Step: ${PLAN}#2`
         );
@@ -158,7 +225,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`);
       writeFileSync(msgFile, 'feat: final\n\nPart of CLAUDE-1');
       expect(carry()).toContain('resume lines: ok');
-      run(shell, block(skill, 'gt modify -m'));
+      runCommit(shell, block(skill, 'gt modify -m'));
       expect(resumeSteps()).toEqual([1]);
     });
 
@@ -220,6 +287,10 @@ esac
     });
 
     it('adds nothing from a commit that is already on trunk', () => {
+      expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'main'));
+      expect(
+        git('log', '-1', '--format=%(trailers:key=Flow-Work-Step)').trim()
+      ).toBe(`Flow-Work-Step: ${PLAN}#9`);
       writeFileSync(msgFile, 'feat: final\n');
       expect(carry()).toContain('resume lines: ok');
       expect(readFileSync(msgFile, 'utf8')).toBe('feat: final\n');

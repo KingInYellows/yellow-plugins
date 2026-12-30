@@ -1,6 +1,7 @@
 ---
 name: linear:work
-description: "Start working on a Linear issue — loads context and routes to plan or stack. Use when user says \"work on ENG-123\", \"start this issue\", \"pick up this ticket\", or \"begin working on\"."
+# prettier-ignore
+description: "Start work on Linear issues by ID or on a named cycle. Save the context as a brainstorm, then choose a plan, a stack or neither."
 argument-hint: '[issue-id(s) or cycle-name]'
 allowed-tools:
   - Bash
@@ -80,8 +81,8 @@ For each resolved issue ID:
    - **In Progress (assigned to someone else):** Warn "Issue is in progress and
      assigned to [name]" — confirm or abort.
 
-If validation fails for any issue, stop with an error. Do NOT proceed with
-unverified issues.
+If any issue fails validation, report the error and stop the entire batch
+before continuing to Step 3.
 
 ### Step 3: Display Issue Context
 

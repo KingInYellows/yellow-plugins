@@ -1,6 +1,7 @@
 ---
 name: linear-workflows
-description: "Linear workflow patterns and conventions reference. Use when commands or agents need Linear workflow context, issue writing guidance, or branch naming conventions."
+# prettier-ignore
+description: "Use when writing Linear issues, naming branches or choosing workflow steps."
 user-invocable: false
 ---
 
@@ -137,8 +138,8 @@ fails for another reason, report the failure and stop.
 
 ## Workflow States
 
-Do NOT hardcode status names. Always fetch valid statuses from
-`list_issue_statuses` for the target team. Common patterns:
+Fetch the target team’s valid statuses with `list_issue_statuses` each
+time. Do not hardcode the example names below.
 
 | Typical State | Meaning                       |
 | ------------- | ----------------------------- |

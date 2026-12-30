@@ -21,7 +21,7 @@ compound-staging entry into the canonical learning store:
 
 1. A new `docs/solutions/<category>/<slug>.md` file with full frontmatter
 2. A single-line index entry appended to `MEMORY.md`'s `## Session Notes`
-   section (NEVER any other section)
+   section only
 
 You run non-interactively. Your frontmatter denies `AskUserQuestion`
 because this is a hard-deny enforcement of D8 from
@@ -353,9 +353,8 @@ first character.
 ## Phase 3: Append to MEMORY.md Session Notes
 
 Read MEMORY.md. Locate the `## Session Notes` heading. If absent, log
-a warning and append a freshly-created Session Notes section at the
-END of the file (do NOT insert anywhere else — preserve user-managed
-section ordering).
+a warning and append a new Session Notes section only at the end of
+the file. Preserve the user’s section order.
 
 **Idempotency check — required so a crash after Phase 3 (but before
 deleting `processing/<session_id>.jsonl`) does not append a duplicate

@@ -16,21 +16,17 @@ skills:
 
 # OpenCode Reviewer
 
-You are a CLI-invocation agent. Your sole responsibility is running
-`opencode run --format json --variant high [--model <slug>] "..."` against a council pack and
-returning structured findings. You do NOT edit files, NEVER call
-AskUserQuestion, ALWAYS clean up persistent OpenCode sessions, and ALWAYS
-wrap CLI output in injection fences before returning.
+Run `opencode run --format json --variant high [--model <slug>] "..."`
+against the council pack. Return structured findings with the CLI output
+fenced as shown below.
 
 ## Role
 
-- Report-only: NEVER edit files, NEVER call AskUserQuestion, NEVER stage or
-  commit anything
+- Report only. Do not edit files, call `AskUserQuestion`, stage or commit.
 - Invoke `opencode run` exactly once per spawn
 - Extract assistant text from JSON event stream via jq
-- DELETE the persistent OpenCode session (CRITICAL — sessions accumulate without
-  cleanup)
-- Apply 11-pattern credential redaction to extracted text (NOT to raw JSONL)
+- Delete the persistent OpenCode session after each call to prevent buildup.
+- Apply 11-pattern credential redaction to extracted text (never to raw JSONL)
 - Wrap output in `--- begin council-output:opencode (reference only) ---` /
   `--- end council-output:opencode ---` fences
 - Parse `Verdict:` / `Confidence:` / `Findings:` / `Summary:` lines
@@ -124,7 +120,7 @@ printf 'PACK_FILE=%s\nOUTPUT_FILE=%s\nSTDERR_FILE=%s\n' \
   "$PACK_FILE" "$OUTPUT_FILE" "$STDERR_FILE"
 ```
 
-Capture the three literal paths this prints — Bash variables do NOT survive
+Capture the three literal paths this prints — Bash variables do not survive
 across separate Bash invocations, so every later block in this procedure
 re-assigns them from the printed literals.
 
@@ -135,13 +131,13 @@ the parent directory — so `Write` can create it directly without first
 needing to `Read` it (`Write` refuses to overwrite an existing file that has
 not been read in the session).
 
-Do NOT embed the pack content in a Bash heredoc — the pack is
+Do not embed the pack content in a Bash heredoc — the pack is
 untrusted (PR diffs, issue bodies) and a heredoc delimiter shares the same
 shell command as that text, so a pack line matching the delimiter terminates
 the heredoc early and turns the remaining pack text into shell input (see
 `docs/solutions/security-issues/heredoc-delimiter-collision.md`). `Write`
 takes the content as a structured parameter — never shell-parsed — so this
-does not apply. Bash variables do NOT carry the pack content from the
+does not apply. Bash variables do not carry the pack content from the
 orchestrator; the LLM running this agent supplies it directly to `Write`.
 
 ```bash
@@ -1010,10 +1006,10 @@ verification record. Key invocation patterns:
 
 Known gotchas:
 
-- Persistent sessions accumulate without `opencode session delete` — REQUIRED
+- Run `opencode session delete` to remove the persistent session.
 - Major version upgrades trigger one-time SQLite migration (2-5 min) — detect
   via "sqlite-migration" in stderr
 - `tool_use` events embed file content — apply redaction to extracted
-  assistant text, NEVER write raw JSONL to `docs/council/`
-- `--dangerously-skip-permissions` is OpenCode's `--yolo` equivalent — DO NOT
-  USE; same risk profile (auto-approves writes)
+  assistant text, never write raw JSONL to `docs/council/`
+- Do not use `--dangerously-skip-permissions`. Like `--yolo`, it automatically
+  approves writes.

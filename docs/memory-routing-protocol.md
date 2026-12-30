@@ -31,12 +31,12 @@ workflow.
 
 ## Trigger routing table
 
-| Trigger phrase                                                                | Routes to                                                                    | Notes                                                                                                                   |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| "remember this", "save this pattern", "record this mistake", "don't forget X" | `/ruvector:learn` (user-invoked) / `ruvector-memory-manager` (agent-invoked) | The command is the user surface; the agent serves other agents' memory needs                                            |
-| "record a decision", "add a fact", "save a memory"                            | yellow-ruvector (same surfaces as above)                                     | Formerly claimed by mempalace's `memory-archivist`; `/ruvector:learn`'s description now claims these phrases explicitly |
-| "what do we know about X", "show memories", "list learnings"                  | `/ruvector:memory`                                                           | The old cross-reference to mempalace search was removed with the plugin                                                 |
-| MEMORY.md auto-memory pipeline                                                | `staging-promoter` (background compounding)                                  | Trigger-free; not part of this routing decision                                                                         |
+| Trigger phrase                                                                | Routes to                                                                    | Notes                                                                                                                    |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| "remember this", "save this pattern", "record this mistake", "don't forget X" | `/ruvector:learn` (user-invoked) / `ruvector-memory-manager` (agent-invoked) | The command is the user surface; the agent serves other agents' memory needs                                             |
+| "record a decision", "add a fact", "save a memory"                            | yellow-ruvector (same surfaces as above)                                     | Formerly claimed by mempalace's `memory-archivist`; `/ruvector:learn`'s description covers decisions, facts and memories |
+| "what do we know about X", "show memories", "list learnings"                  | `/ruvector:memory`                                                           | The old cross-reference to mempalace search was removed with the plugin                                                  |
+| MEMORY.md auto-memory pipeline                                                | `staging-promoter` (background compounding)                                  | Trigger-free; not part of this routing decision                                                                          |
 
 ## Domain model
 

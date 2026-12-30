@@ -1,6 +1,7 @@
 ---
 name: ruvector:setup
-description: 'Install ruvector and initialize vector storage. Use when user says "set up ruvector", "install vector search", "enable semantic search", "initialize ruvector", or wants persistent agent memory for a project.'
+# prettier-ignore
+description: "Install ruvector or initialize vector storage for semantic search and persistent project memory."
 argument-hint: ''
 allowed-tools:
   - Bash
@@ -27,7 +28,7 @@ without effect (`npm uninstall -g ruvector` removes it).
 The MCP launcher installs on first start and the SessionStart prewarm hook
 installs in the background, so this command mostly verifies and initializes.
 
-**Do NOT use** `ruvector hooks init` — even `--minimal` writes PreToolUse
+Do not run `ruvector hooks init` — even `--minimal` writes PreToolUse
 commands into `.claude/settings.json` that print empty stdout, which Cursor's
 Claude-plugin bridge treats as invalid JSON and blocks Shell and file edits.
 Claude Code reads this plugin's hooks from `plugin.json`. Do not use

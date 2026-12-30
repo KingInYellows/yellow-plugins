@@ -1,6 +1,7 @@
 ---
 name: ruvector:related
-description: "List files most often edited together with a given file, from this project's co-edit history. Use when user says \"what files go with X\", \"what else should I change with X\", \"related files\", \"files usually edited together\", or before a change that likely spans several files."
+# prettier-ignore
+description: "Find files usually edited together with a given file using this project's co-edit history."
 argument-hint: '<file path>'
 allowed-tools:
   - Write(~/.cache/yellow-ruvector/related/q.*/query)

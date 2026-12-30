@@ -51,7 +51,7 @@ def active_workflow_sections(source):
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
 SELECTED_CONSENT = "15d7a204128f99fd1ce510b9542b4beec15e3a12bec2aba98521907da74b2095"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "924888a82f91fa01b80831d92db05cb4e6892011de88b75b9e4a36d44b473378"
+SELECTED_BUILD = "484058c56cfdc81b21abef8a2bf38ef17ead96361b026bbfd2937641bb77d66f"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
 SUCCESS = "approved-refresh"
 RESEARCH = "yellow-research:research:setup"

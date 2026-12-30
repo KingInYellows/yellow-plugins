@@ -1,6 +1,7 @@
 ---
 name: cursor:delegate
-description: 'Launch a Cursor Cloud Agent against a repository with a task prompt, always dry-run validated and user-confirmed before the billable launch. Use when user says "have Cursor do X", "send this to Cursor", or "delegate to Cursor".'
+# prettier-ignore
+description: "Launch a new Cursor Cloud Agent on a repository task. Validate the dry run and confirm before the paid launch."
 argument-hint: '--repo <url> --prompt <text> [--ref <ref>] [--model <id>] [--idempotency-key <key>] [--max-active <n>] [--no-auto-create-pr] [--linear-issue <id>] [--calling-host <name>]'
 allowed-tools:
   - Bash
@@ -86,12 +87,11 @@ The script prints the CLI's JSON between `--- begin/end Cursor response
 
 `idempotencyKey` is always present in the response — on success **and** on every
 failure path — whether the caller supplied `--idempotency-key` or the CLI
-generated one via `crypto.randomUUID()`. **Capture it here even if this command
-wasn't given one.** From this point forward, every subsequent invocation for
-this same delegation attempt — the real launch in Step 5, and any retry after a
-failed launch — MUST pass this exact same `--idempotency-key`. Never mint or
-accept a different key partway through one delegation attempt; that is what lets
-the CLI recognize a retry as the same operation instead of a second paid launch.
+generated one via `crypto.randomUUID()`. Capture the returned key in either
+case. Pass that exact `--idempotency-key` on every subsequent invocation for
+this attempt, including the Step 5 launch and any retry after failure. Do
+not generate or accept a replacement key during the attempt. A different
+key could trigger a second paid launch.
 
 If `ok:false` at this stage, the plan itself is invalid (e.g.
 `CURSOR_INVALID_INPUT`) — report the error, run the discard command from Step 4,

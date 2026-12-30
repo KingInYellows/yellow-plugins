@@ -1,7 +1,7 @@
 ---
 name: agy:authorize
 # prettier-ignore
-description: "List or revoke yellow-agy grants, or give the owner the terminal command that creates one (repo, branch pattern, operations, quota floor, limits, expiry). Use when a delegate is refused for want of a grant, or the user asks what agy is allowed to do."
+description: "Inspect or revoke agy grants, or give the owner the terminal command to create a grant when delegation needs one."
 argument-hint: '[--list | --revoke <grantId> | --repo <path> --branch <pattern> [--operations <ops>] [--allow-command <cmd>]... [--min-quota-percent <n>] [--max-tasks <n>] [--max-corrective-rounds <n>] [--ttl-minutes <n>]]'
 allowed-tools:
   - Bash

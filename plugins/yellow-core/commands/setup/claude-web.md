@@ -237,9 +237,8 @@ else
 fi
 ```
 
-The audit MUST run as a single Bash call. Do NOT split into multiple Bash
-blocks — each block is a fresh subprocess and variables (`REPO_TOP`,
-`JQ_OK`) would not survive.
+Run the entire audit in one Bash call. Separate calls lose `REPO_TOP`
+and `JQ_OK` because each starts a fresh subprocess.
 
 If `jq` is not installed: every settings.json / .mcp.json check returns
 `n/a` and the user is warned in Step 9.
@@ -354,7 +353,7 @@ AskUserQuestion:
 ```
 
 If the user picks `[Skip]`: print `[setup:claude-web] Skipping
-.claude/settings.json scaffold.` and proceed to Step 6. Do NOT execute
+.claude/settings.json scaffold.` and proceed to Step 6. Do not execute
 any write commands for this step.
 
 If the user picks `[Write it]`: run the Python atomic-write block below.
@@ -368,7 +367,7 @@ AskUserQuestion:
   options: ["Merge", "Skip"]
 ```
 
-If `[Skip]`: print skip message and proceed to Step 6. Do NOT execute
+If `[Skip]`: print skip message and proceed to Step 6. Do not execute
 any merge commands.
 
 If `[Merge]`: run the Python atomic-merge block below.
@@ -517,7 +516,7 @@ session too.
 Add this at line 2 of your script:
     if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then exit 0; fi
 ```
-Do NOT overwrite the existing script. Proceed to Step 7.
+Do not overwrite the existing script. Proceed to Step 7.
 
 **6d — `install_pkgs_exists: no`:**
 
@@ -532,7 +531,7 @@ AskUserQuestion:
   options: [each detected manager, "Skip"]
 ```
 
-If `[Skip]`: print skip message and proceed to Step 7. Do NOT write the
+If `[Skip]`: print skip message and proceed to Step 7. Do not write the
 script.
 
 If none detected: print `[setup:claude-web] No package manager lockfile
@@ -560,7 +559,7 @@ AskUserQuestion:
   options: ["Write it", "Skip"]
 ```
 
-If `[Skip]`: print skip message and proceed to Step 7. Do NOT write
+If `[Skip]`: print skip message and proceed to Step 7. Do not write
 the script.
 
 If `[Write it]`: run the write block below, substituting the actual
@@ -818,7 +817,7 @@ Warnings to surface in the summary:
 
 ## Security Notes
 
-- The audit MUST NOT echo values from `.mcp.json` or `~/.claude.json` —
+- The audit must not echo values from `.mcp.json` or `~/.claude.json` —
   only keys, server names, and `type` fields. The `jq` filters in Step 2
   extract `mcpServers | keys[]` and `.type` only; no value fields are
   read or printed.

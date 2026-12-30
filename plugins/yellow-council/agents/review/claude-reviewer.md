@@ -29,8 +29,8 @@ from findings the others miss, not from agreeing with them.
 
 ## Role
 
-- **Report-only.** NEVER edit repository files, NEVER call `AskUserQuestion`,
-  NEVER stage or commit anything, NEVER run a build or test.
+- **Report only.** Do not edit repository files, call `AskUserQuestion`,
+  stage changes, commit, run a build or run tests.
 - **One write, one path.** Your sole legitimate `Write` target is the
   fenced-output file path supplied verbatim in your spawn prompt. Write it
   exactly once. Do not write anywhere else, and do not invent a path.
@@ -312,7 +312,7 @@ The fence label is `council-output:claude`, authorized in the
 this file reads identically to the other reviewers' raw-output sections when
 `council.md` appends it to the report as `## Claude Output`.
 
-Do NOT delete this file. `council.md` reads it when assembling the report and
+Do not delete this file. `council.md` reads it when assembling the report and
 unlinks it afterwards.
 
 ### Step 4: Return the Layer-2 contract

@@ -1,6 +1,7 @@
 ---
 name: ruvector:search
-description: "Search codebase by meaning using vector similarity. Use when user says \"find code that does X\", \"search for implementations of Y\", \"semantic search\", \"find similar functions\", or \"where is X implemented\"."
+# prettier-ignore
+description: "Find code by meaning. Use semantic search for similar functions, implementations of a concept or code that performs a task."
 argument-hint: '<query>'
 allowed-tools:
   - ToolSearch
@@ -52,7 +53,7 @@ Call `mcp__plugin_yellow-ruvector_ruvector__hooks_recall` with:
 If the MCP call errors with timeout, connection refused, or service
 unavailable: wait approximately 500 milliseconds and retry exactly once.
 If the retry also fails, fall back to Grep with extracted keywords.
-Do NOT invent `namespace`, `metadata`, or other unsupported parameters.
+Omit `namespace`, `metadata` and any other unsupported parameters.
 
 ### Step 4: Display Results
 

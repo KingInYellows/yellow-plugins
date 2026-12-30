@@ -1,6 +1,7 @@
 ---
 name: ruvector-memory-manager
-description: "Store, retrieve, and flush agent learnings across sessions. Use when an agent needs to record a mistake and its fix, retrieve past learnings for a similar task, check what patterns have been successful, or flush pending updates from the queue. Also use when user says \"remember this\", \"what did we learn about X\", \"record this mistake\", or \"flush pending updates\"."
+# prettier-ignore
+description: "Store, recall or flush agent learnings across sessions, including past fixes, successful patterns and pending updates."
 model: haiku
 effort: low
 skills:

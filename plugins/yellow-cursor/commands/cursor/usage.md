@@ -1,6 +1,7 @@
 ---
 name: cursor:usage
-description: 'Show token usage and cost for a Cursor Cloud Agent, broken down by run. Use when user asks "how much did this Cursor agent cost" or "show token usage".'
+# prettier-ignore
+description: "Check a Cursor Cloud Agent's token usage and cost by run."
 argument-hint: '--agent-id <id>'
 allowed-tools:
   - Bash
