@@ -102,6 +102,18 @@ describe('/docs:refresh scope', () => {
 
   describe('with a time', () => {
     const since = (time: string, ref = '') => refresh('', repo, ref, time);
+    const gitAt = (date: string, ...args: string[]) => {
+      const run = spawnSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+        {
+          cwd: repo,
+          encoding: 'utf8',
+          env: { ...process.env, GIT_COMMITTER_DATE: date },
+        }
+      );
+      expect(run.status, run.stderr).toBe(0);
+    };
 
     beforeEach(() => {
       // A second history: one commit long ago, one of ten days ago, one of now.
@@ -113,15 +125,7 @@ describe('/docs:refresh scope', () => {
       ] as const) {
         write(join(repo, file));
         git(repo, 'add', '.');
-        const run = spawnSync(
-          'git',
-          [
-            ...['-c', 'user.name=t', '-c', 'user.email=t@example.com'],
-            ...['commit', '-qm', file],
-          ],
-          { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: date } }
-        );
-        expect(run.status).toBe(0);
+        gitAt(date, 'commit', '-qm', file);
       }
     });
 
@@ -131,6 +135,18 @@ describe('/docs:refresh scope', () => {
         expect(since(time).files).toEqual(['new.ts']);
       }
     );
+
+    it('lists a branch merged after that time whose commits are older', () => {
+      git(repo, 'checkout', '-q', '-b', 'topic', 'HEAD~1');
+      write(join(repo, 'topic.ts'));
+      git(repo, 'add', '.');
+      // Newer than middle.ts, so it is the last commit before the cutoff.
+      const date = new Date(Date.now() - 8 * 864e5).toISOString();
+      gitAt(date, 'commit', '-qm', 'topic.ts');
+      git(repo, 'checkout', '-q', 'dated');
+      git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'topic');
+      expect(since('1 week ago').files).toEqual(['new.ts', 'topic.ts']);
+    });
 
     it('compares with the start of a day', () => {
       expect(since('2020-05-06').files).toEqual(['middle.ts', 'new.ts']);

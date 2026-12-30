@@ -84,7 +84,9 @@ if [ -n "$TIME_ARG" ]; then
     printf '[docs:refresh] Error: time not understood: %s\n' "$TIME_ARG" >&2
     exit 1
   fi
-  REF=$(git rev-list -1 --before="$TIME_ARG" HEAD) || exit 1
+  # Follow first parents only: a merged branch can hold commits older than its
+  # merge, and starting from one of those would hide the work it brought in.
+  REF=$(git rev-list -1 --first-parent --before="$TIME_ARG" HEAD) || exit 1
   if [ -z "$REF" ]; then
     printf '[docs:refresh] Error: no commit before: %s\n' "$TIME_ARG" >&2
     exit 1
