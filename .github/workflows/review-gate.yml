@@ -118,6 +118,10 @@ jobs:
           ANTHROPIC_DEFAULT_OPUS_MODEL: claude-opus-5-6
           ANTHROPIC_DEFAULT_SONNET_MODEL: claude-sonnet-5-6
           ANTHROPIC_DEFAULT_HAIKU_MODEL: claude-haiku-5-5
+          # Runaway stop, in API-equivalent USD. A run that reaches it returns no
+          # findings. The eval's default of 25 is too close to the 22-23 that
+          # its largest completed rows used on the 5.6 models.
+          REVIEW_GATE_MAX_BUDGET_USD: '40'
         run: python3 reviewer/scripts/ci/review-gate/ci.py run --work "$RUNNER_TEMP/review-gate"
 
       - name: Render the result
