@@ -1724,7 +1724,8 @@ function badMktempWord(content, start) {
   let match;
   while ((match = arg.exec(content))) {
     if (match[1].startsWith('#')) {
-      const end = content.indexOf('\n', arg.lastIndex);
+      // A backslash does not continue a comment, so stop at its first newline.
+      const end = content.indexOf('\n', arg.lastIndex - match[1].length);
       return { word: '', commentEnd: end < 0 ? content.length : end };
     }
     const word = unquoteWord(match[1]);

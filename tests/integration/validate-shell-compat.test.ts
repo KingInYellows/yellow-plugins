@@ -138,6 +138,11 @@ describe('SHC-011 mktemp templates', () => {
     expect(details(text, 'plugins/p/x.sh')).toEqual(['2:b-XXXXXX.md']);
     expect(details(text)).toEqual(['1:/tmp/a-XXXXXX.txt', '2:b-XXXXXX.md']);
   });
+
+  it('does not continue a trailing comment past a backslash', () => {
+    const text = 'mktemp /tmp/a-XXXXXX #\\\nmktemp /tmp/b-XXXXXX.txt';
+    expect(details(text, 'plugins/p/x.sh')).toEqual(['2:/tmp/b-XXXXXX.txt']);
+  });
 });
 
 describe('inline rules', () => {
