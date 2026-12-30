@@ -115,7 +115,7 @@ unstash() {
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
   if [ -z "$(stash_place "$entry")" ]; then
     # Restored before, or dropped by the user. Another entry is not ours.
-    printf 'restored: no, the entry is no longer in the stash list\n'
+    printf 'restored: no, the entry is no longer in the stash list. If the edits are missing, `git stash apply %s` can still bring them back.\n' "$entry"
     return 0
   fi
   [[ "$(git log -1 --no-show-signature --format=%s "$entry")" == *": $STASH_NAME "* ]] || die 'this command did not make that stash entry. Nothing was changed.'

@@ -139,10 +139,10 @@ Review" when suggesting "In Review"), skip the transition silently.
 
 **One question covers every write.** When a transition needs `AskUserQuestion`
 and Step 4 prepared a comment, name both in the question and offer
-[Link PR and move to <status>], [Link PR only] and [Cancel]. On Cancel, a
-dismissed question or an unclear answer, write nothing: no comment and no
-status. When no question is needed, because the transition is auto-applied or
-there is none to make, add the comment without asking.
+[Link PR and move to <status>], [Link PR only], [Move to <status> only] and
+[Cancel]. On Cancel, a dismissed question or an unclear answer, write nothing:
+no comment and no status. When no question is needed, because the transition is
+auto-applied or there is none to make, add the comment without asking.
 
 Then write what was settled, in this order:
 

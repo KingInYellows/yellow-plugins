@@ -36,9 +36,10 @@ the same file contents and queue. Dismissing a report-only advisory cannot
 hide an actionable blocker. Even within the same queue, replaying a
 dismissal requires the new severity to be no higher than the original.
 When a scope lookup fails, a repeat of a pending finding keeps the higher
-severity on its original ID, even if the match is unscoped. On a machine with
-no `ctags` command, this applies only to findings whose scope was verified
-elsewhere, so a reviewer can still lower the others.
+severity on its original ID, even if the match is unscoped. On a machine
+without Universal Ctags, or without `timeout` or `gtimeout`, this applies only
+to findings whose scope was verified elsewhere, so a reviewer can still lower
+the others. BSD and Exuberant Ctags count as no Universal Ctags.
 If the new group reports a lower severity, the observation records it in
 `reported_severity`. Fresh verification can update the severity as usual.
 When a verified claim also matches an unscoped finding by line, the verified

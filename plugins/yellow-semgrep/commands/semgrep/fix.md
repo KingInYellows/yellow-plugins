@@ -145,8 +145,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" unstash '<stash>'
 If Step 5 made a stash, restore it before every exit, including revert, skip,
 abort and failure, unless a step says to keep it. If Step 5 made none, there is
 nothing to restore. Never run `git stash pop` or `git stash drop`. If `unstash`
-fails or prints `kept:`, report what it says. When a step keeps the stash, tell
-the user that `git stash apply <stash>` restores it, with the ID filled in.
+fails, or prints `restored: no` or `kept:`, report what it says. When a step keeps the stash,
+tell the user that `git stash apply <stash>` restores it, with the ID filled in.
 
 On every exit from here on, also drop each plan you started. This never touches
 the checkout:

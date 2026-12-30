@@ -348,6 +348,27 @@ seed_verified_site() {
   fold | jq -e '[.findings[].obs | [.scope_status, .severity]] | sort == [["unscoped","P3"],["verified","P1"]]'
 }
 
+@test "a ctags that is not Universal Ctags cannot hold up an unscoped severity" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head blocker minor mode
+  head=$(commit_all nested)
+  blocker=$(finding n.py 1 '{"scope":"Admin.other","queue":"residual","severity":"P1"}')
+  minor=$(jq -c '.severity = "P3"' <<< "$blocker")
+  # An outage keeps the blocker, whether or not the banner got out.
+  for mode in fail stall; do
+    observe "$head" "[$blocker]" >/dev/null
+    CTAGS_VERSION_MODE=$mode RL_CTAGS_TIMEOUT=0.5 observe "$head" "[$minor]" | jq -e '.merged == 1'
+    fold | jq -e '.merge_blocking == 1'
+  done
+  # Exuberant Ctags has another banner. BSD ctags exits with a usage error.
+  for mode in ok fail; do
+    observe "$head" "[$blocker]" >/dev/null
+    fold | jq -e '.merge_blocking == 1'
+    CTAGS_BANNER='usage: ctags' CTAGS_VERSION_MODE=$mode observe "$head" "[$minor]" | jq -e '.merged == 1'
+    fold | jq -e '.merge_blocking == 0'
+  done
+}
+
 @test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {
   printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
   local head minor blocker id

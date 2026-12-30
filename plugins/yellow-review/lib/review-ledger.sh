@@ -42,6 +42,7 @@ RL_VOCAB="${RL_VOCAB:-$RL_SELF_DIR/review-ledger-vocab.json}"
 RL_LOCK_WAIT="${RL_LOCK_WAIT:-10}"
 RL_CTAGS_TIMEOUT="${RL_CTAGS_TIMEOUT:-2}"
 RL_CTAGS_TIMER=timeout
+RL_CTAGS_ABSENT=''
 RL_WITHHELD='[withheld: possible credential]'
 RL_UNREDACTED='[withheld: redaction unavailable]'
 RL_GENERIC_SCOPES=' module file global top-level toplevel unscoped none null '
@@ -1454,21 +1455,35 @@ rl_ctags_probe() {
   '
   status=("${PIPESTATUS[@]}")
   case "${status[0]}" in
-    0) [ "${status[1]}" = 0 ]; return ;;
+    0)
+      [ "${status[1]}" = 0 ] && return 0
+      RL_CTAGS_ABSENT=yes
+      return 1
+      ;;
     124 | 137) rl_err "ctags probe timed out: scope unverified" ;;
-    *) rl_err "ctags probe exited ${status[0]}: scope unverified" ;;
+    *)
+      # BSD ctags rejects the options and never names Universal Ctags. Codes
+      # from 125 up come from timeout or a signal, so they may pass.
+      if [ "${status[1]}" != 0 ] && [ "${status[0]}" -lt 124 ]; then RL_CTAGS_ABSENT=yes; fi
+      rl_err "ctags probe exited ${status[0]}: scope unverified"
+      ;;
   esac
   return 1
 }
 
+# RL_CTAGS_ABSENT=yes means that this machine has no Ctags that could ever
+# verify a scope: no command, no timeout command, or another program such as
+# BSD or Exuberant Ctags. Anything else that fails here is an outage.
 rl_ctags_usable() {
   case "${RL_CTAGS_STATE:-}" in
     yes) return 0 ;;
     no) return 1 ;;
   esac
   RL_CTAGS_STATE=no
-  command -v ctags >/dev/null 2>&1 || return 1
+  RL_CTAGS_ABSENT=''
+  command -v ctags >/dev/null 2>&1 || { RL_CTAGS_ABSENT=yes; return 1; }
   RL_CTAGS_TIMER=$(rl_ctags_timer) || {
+    command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || RL_CTAGS_ABSENT=yes
     rl_err "ctags needs timeout or gtimeout with -k: scope unverified"
     return 1
   }
@@ -2563,8 +2578,7 @@ rl_observe_locked() {
   fi
 
   # Actions.
-  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at ctags_failed ctags_installed=false
-  if command -v ctags >/dev/null 2>&1; then ctags_installed=true; fi
+  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at ctags_failed
   # Get both timestamps before appending any observations.
   if ! at=$(rl_now) || [ -z "$at" ] || ! reviewed_at=$(rl_epoch); then
     rl_err "observe: clock unavailable for PR #$RL_O_PR. Fix the clock and retry observe"
@@ -2620,13 +2634,13 @@ rl_observe_locked() {
       *)
         # A failed lookup cannot downgrade a pending ID, even when only
         # the unscoped line matched. Preserve the group's actual report.
-        # Without Ctags installed there is no outage to wait out. A finding
+        # Without a usable Ctags there is no outage to wait out. A finding
         # that never had a verified scope takes the new severity then, or it
         # could never stop blocking on that machine.
         if [ "$ctags_failed" = true ] && [ "$state" != report_only ]; then
-          c=$(jq -ce --arg id "$id" --argjson installed "$ctags_installed" --slurpfile fold "$(rl_tmp)/fold.json" '
+          c=$(jq -ce --arg id "$id" --arg absent "$RL_CTAGS_ABSENT" --slurpfile fold "$(rl_tmp)/fold.json" '
             ($fold[0].findings[] | select(.finding_id == $id) | .obs) as $obs | $obs.severity as $prior
-            | if $prior < .severity and ($installed or $obs.scope_status == "verified") then .reported_severity = .severity | .severity = $prior else . end
+            | if $prior < .severity and ($absent != "yes" or $obs.scope_status == "verified") then .reported_severity = .severity | .severity = $prior else . end
           ' <<<"$c") || { rl_record_failed "$f"; return 1; }
         fi
         rl_stage_observation "$c" "$id" "$at" || { rl_record_failed "$f"; return 1; }
