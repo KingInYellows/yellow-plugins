@@ -455,6 +455,9 @@ transition_todo_state() {
 # never changed; a mismatch between name and frontmatter is a transition
 # repair, not a backfill. category and affected_files cannot be derived, so a
 # todo missing them is reported and left for a hand edit.
+# A missing or blank status takes the name's status like any other field, so a
+# todo named pending counts as pending afterwards (debt_pending_todos), and an
+# approved /debt:audit cleanup may delete it.
 # Prints a line per todo it changes. Returns 1 when the todo could not be read
 # or written.
 # Usage: debt_backfill_todo FILE
@@ -490,10 +493,10 @@ debt_backfill_todo() {
     {"critical": "p1", "high": "p2", "medium": "p3", "low": "p4"} as $prio
     | (. // {}) as $fm
     | if ($fm | type) != "object" then error("frontmatter is not a mapping") else . end
-    | ($fm.severity | if blank then $sev else tostring end) as $s
-    | {id: $id, status: $st, severity: $sev,
-       priority: ($prio[$s] // $prio[$sev])} as $derived
-    | {added: [ "id", "status", "severity", "priority"
+    | ($fm.severity | if blank then $sev else tostring | ascii_downcase end) as $s
+    | {id: $id, status: $st, severity: $sev, priority: $prio[$s]} as $derived
+    | {fm: $fm,
+       added: [ "id", "status", "severity", "priority"
                 | select($fm[.] | blank) ],
        values: $derived,
        missing: [ "category", "affected_files" | select($fm[.] | blank) ]}
@@ -501,6 +504,11 @@ debt_backfill_todo() {
     printf '[debt] Could not parse the frontmatter of %s; edit it by hand\n' "$base" >&2
     return 1
   }
+
+  if printf '%s' "$result" | jq -e '(.added | index("priority")) and .values.priority == null' >/dev/null; then
+    printf '[debt] %s has an unknown severity, so its priority cannot be derived; edit it by hand\n' "$base" >&2
+    return 1
+  fi
 
   added=$(printf '%s' "$result" | jq -r '.added | join(", ")') || return 1
   missing=$(printf '%s' "$result" | jq -r '.missing | join(", ")') || return 1
@@ -528,10 +536,11 @@ debt_backfill_todo() {
     if [ -n "$fm_text" ]; then fm_text="$fm_text"$'\n'"$line"; else fm_text="$line"; fi
   done
 
-  # The edited block must read back with the derived values.
-  expected=$(printf '%s' "$result" | jq -cS '.values as $v | [.added[] | {(.): $v[.]}] | add') || return 1
-  got=$(printf '%s\n' "$fm_text" | yq -cS --argjson want "$expected" \
-    '. as $fm | [$want | keys[] | {(.): $fm[.]}] | add' 2>/dev/null) || got=""
+  # The edited block must read back as the old one plus the derived values. A
+  # blank value written on its own line would otherwise join the key above it.
+  expected=$(printf '%s' "$result" \
+    | jq -cS '.values as $v | .fm + ([.added[] | {(.): $v[.]}] | add)') || return 1
+  got=$(printf '%s\n' "$fm_text" | yq -cS . 2>/dev/null) || got=""
   if [ "$got" != "$expected" ]; then
     printf '[debt] Backfill of %s did not read back cleanly; edit it by hand\n' "$base" >&2
     return 1

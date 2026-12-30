@@ -187,3 +187,52 @@ field() {
   [[ "$stderr" == *"cannot replace"* ]]
   cmp "$f" "$WORK/before"
 }
+
+@test "backfill reads a present severity in any letter case" {
+  f=todos/debt/020-pending-low-cased.md
+  printf -- "---\nid: '020'\nstatus: pending\nseverity: Critical\n---\n# C\n" > "$f"
+  run debt_backfill_todo "$f"
+  [ "$status" -eq 0 ]
+  [ "$(field "$f" .priority)" = "p1" ]
+  grep -qx 'severity: Critical' "$f"
+}
+
+@test "backfill refuses to derive priority from an unknown severity" {
+  f=todos/debt/021-pending-low-unknown.md
+  printf -- "---\nid: '021'\nstatus: pending\nseverity: urgent\n---\n# U\n" > "$f"
+  cp "$f" "$WORK/before"
+  run --separate-stderr debt_backfill_todo "$f"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"unknown severity"* ]]
+  cmp "$f" "$WORK/before"
+}
+
+@test "an unknown severity does not block a todo that has a priority" {
+  f=todos/debt/022-pending-low-haspriority.md
+  printf -- '---\nstatus: pending\nseverity: urgent\npriority: p1\n---\n# P\n' > "$f"
+  run debt_backfill_todo "$f"
+  [ "$status" -eq 0 ]
+  [ "$(field "$f" .id)" = "022" ]
+  [ "$(field "$f" .priority)" = "p1" ]
+}
+
+@test "backfill refuses a blank value on its own line instead of joining it to the key above" {
+  f=todos/debt/023-pending-high-ownline.md
+  printf -- "---\nid: '023'\nstatus: pending\nseverity: high\ncategory: complexity\npriority:\n  null\n---\n# O\n" > "$f"
+  cp "$f" "$WORK/before"
+  run --separate-stderr debt_backfill_todo "$f"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"did not read back cleanly"* ]]
+  cmp "$f" "$WORK/before"
+}
+
+@test "a blank status takes the name's status, so the todo counts as pending" {
+  f=todos/debt/024-pending-high-blankstatus.md
+  printf -- "---\nid: '024'\nstatus:\nseverity: high\npriority: p2\ncategory: complexity\n---\n# B\n" > "$f"
+  run --separate-stderr debt_pending_todos
+  [ -z "$output" ]
+  run debt_backfill_todo "$f"
+  [ "$status" -eq 0 ]
+  run --separate-stderr debt_pending_todos
+  [ "$output" = "$f" ]
+}
