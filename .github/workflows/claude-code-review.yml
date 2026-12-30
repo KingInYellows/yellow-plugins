@@ -20,12 +20,11 @@ jobs:
     # review cannot authenticate; skip them instead of failing the check.
     # Keyed on who triggered the run (sender), not who opened the PR, so a
     # maintainer's push onto a bot PR still starts the job. The cloud-agent
-    # bots listed in allowed_bots below stay reviewed. linear-link.yml and
+    # bot listed in allowed_bots below stays reviewed. linear-link.yml and
     # review-gate.yml use the same `type != 'Bot'` test on the PR author.
     if: >-
       github.event.sender.type != 'Bot' ||
-      github.event.sender.login == 'cursor[bot]' ||
-      github.event.sender.login == 'graphite-app[bot]'
+      github.event.sender.login == 'cursor[bot]'
     # Optional: Filter by PR author
     # if: |
     #   github.event.pull_request.user.login == 'external-contributor' ||
@@ -247,7 +246,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Cloud agents (cursor[bot]) push PR branches; allow that bot so review
           # runs on synchronize without a manual re-trigger.
-          allowed_bots: 'cursor,graphite-app'
+          allowed_bots: 'cursor'
           # Without --comment the command prints its findings to the hidden job
           # log and posts nothing. --head is the SHA its summary marker records.
           prompt: '/ci-code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment --head ${{ github.event.pull_request.head.sha }}'
