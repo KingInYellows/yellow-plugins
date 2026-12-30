@@ -145,7 +145,7 @@ finish() {
     || die '--done names a line that does not exist or that is also named as failed. Nothing was changed. Run finish again.'
   # A failed entry is kept through its first failures and dropped on the one after. An
   # untried one is kept as it is.
-  jq -cs --argjson max "$MAX_ATTEMPTS" --arg lines "$lines" '
+  if ! { jq -cs --argjson max "$MAX_ATTEMPTS" --arg lines "$lines" '
     ($ARGS.positional | map(tonumber)) as $failed
     | [$lines | select(. != "" and . != "none") | split(",")[] | split("-") | map(tonumber) | [first, last]] as $done
     | [to_entries[] | (.key + 1) as $n
@@ -155,8 +155,9 @@ finish() {
          elif $lines == "" or ($done | any($n >= .[0] and $n <= .[1])) then {line: $n, state: "flushed"}
          else {line: $n, entry: .value, state: "untried"} end]' \
     "$LOCK/entries.jsonl" --args "$@" >|"$LOCK/result.json" \
-    && jq -c '.[] | select(.state == "failed" or .state == "untried").entry' "$LOCK/result.json" >|"$LOCK/keep.jsonl" \
-    || die 'cannot sort the entries. The queue is unchanged.'
+    && jq -c '.[] | select(.state == "failed" or .state == "untried").entry' "$LOCK/result.json" >|"$LOCK/keep.jsonl"; }; then
+    die 'cannot sort the entries. The queue is unchanged.'
+  fi
 
   mv -- "$QUEUE" "$LOCK/moved.jsonl" 2>/dev/null || die "the queue file is gone. Nothing was changed. Use cancel to drop the lock."
   size=$(($(wc -c <"$LOCK/copy.jsonl")))
