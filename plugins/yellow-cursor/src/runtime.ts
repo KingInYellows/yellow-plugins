@@ -729,9 +729,15 @@ export async function status(
   }
 
   const index = await readHealthyIndex(deps.stateFilePath);
-  const localRecord = findByAgentId(index, agentId);
-  const idempotencyKey =
-    localRecord?.idempotencyKey ?? info.metadata['yellowIdempotencyKey'];
+  // A send whose agent could not be named left a record without this agent ID.
+  // Find it by key, or the write below would replace its run and request IDs.
+  const agentKey = info.metadata['yellowIdempotencyKey'];
+  const localRecord =
+    findByAgentId(index, agentId) ??
+    (agentKey !== undefined
+      ? findByIdempotencyKey(index, agentKey)
+      : undefined);
+  const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
   let drift: boolean | undefined;
 
   if (

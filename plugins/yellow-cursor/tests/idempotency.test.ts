@@ -472,6 +472,37 @@ describe('unknown-outcome marking', () => {
     expect(await record()).toMatchObject({ ...reserved, status: 'finished' });
   });
 
+  it('finds a reservation without the agent ID by its key', async () => {
+    const agentId = 'bc-deadbeef-0001';
+    adapter.sendImpl = async () => ({
+      id: 'run-accepted',
+      agentId: '',
+      requestId: 'req-accepted',
+      status: 'running',
+      branches: [],
+    });
+    adapter.listAgentsImpl = async () => ({ items: [] });
+    await expect(delegate(deps, baseArgs())).rejects.toThrow();
+    const record = async () =>
+      (await readIndex(deps.stateFilePath)).index['fixed-key'];
+    const reserved = {
+      status: 'unknown',
+      runId: 'run-accepted',
+      requestId: 'req-accepted',
+    };
+    expect(await record()).toMatchObject(reserved);
+    adapter.getAgentImpl = async () => ({
+      agentId,
+      name: '',
+      summary: '',
+      archived: false,
+      metadata: { yellowIdempotencyKey: 'fixed-key' },
+      status: 'finished',
+    });
+    await status(deps, { agentId, reconcile: true });
+    expect(await record()).toMatchObject({ ...reserved, agentId });
+  });
+
   it('marks the state record unknown when send() fails ambiguously after create()', async () => {
     adapter.sendImpl = async () => {
       throw new AdapterError(
