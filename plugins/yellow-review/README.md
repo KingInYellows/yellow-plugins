@@ -26,8 +26,25 @@ resolution, and sequential stack review.
   extraction ignore local Ctags options. Each call gets two seconds by
   default (`RL_CTAGS_TIMEOUT`) and one more second to stop after termination.
   Use a positive duration such as `2` or `1.5s`. Failed and timed-out
-  probes leave scopes unverified. If extraction fails while rechecking a
+  probes leave new scopes unverified. If extraction fails while rechecking a
   previously verified scope, the ledger reports `unverifiable`.
+
+During an outage, `observe` can keep an existing finding's identity and
+dismissal when the complete scope claim matches one verified site at the
+same commit, file, line and anchor. The prior observation must also record
+the same file contents and queue. Dismissing a report-only advisory cannot
+hide an actionable blocker. Even within the same queue, replaying a
+dismissal requires the new severity to be no higher than the original.
+When a scope lookup fails, a repeat of a pending finding keeps the higher
+severity on its original ID, even if the match is unscoped.
+If the new group reports a lower severity, the observation records it in
+`reported_severity`. Fresh verification can update the severity as usual.
+When a verified claim also matches an unscoped finding by line, the verified
+identity takes priority and the other finding keeps its own evidence.
+The ledger warns when it reuses this evidence.
+Older observations without that proof, Git replacements at verification
+or replay, worktree snapshots, conflicting claims and successful lookups
+with no matching scope do not qualify.
 
 If Ctags is slow or fails, check it before running `/review:setup`. Setup
 retries the version check without a deadline and can stall. It can also

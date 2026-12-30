@@ -2149,7 +2149,17 @@ rl_build_candidate() {
   cat_stored=${cat_raw:0:64}
   [ "$cat_red" = "$cat_stored" ] && ! rl_suspicious "$cat_stored" || cat_stored='[withheld]'
 
-  sv=$(rl_verify_scope "$content" "$file" "$line" "$scope_claimed")
+  # A failed Ctags lookup (status 2) proves neither presence nor absence.
+  # Only an exact, unredacted claim on a committed line can use a previous
+  # verification in Pass D. A successful empty lookup stays unscoped.
+  local retry_key='' scope_digest='' scope_rc=0
+  sv=$(rl_verify_scope "$content" "$file" "$line" "$scope_claimed" reverify) || {
+    scope_rc=$?
+    if [ "$scope_rc" -eq 2 ] && [ "$src" = commit ] && [ "$deletion" = false ] &&
+      [ "$mapped" = 1 ] && [ "$rule" != unclassified ] && [ "$scope_claimed" = "$scope_stored" ]; then
+      retry_key=$(printf '%s' "$scope_claimed" | rl_sha256)
+    fi
+  }
   scope=unscoped scope_status=unscoped occ='' scope_key=unscoped
   if [ "${sv%%$'\t'*}" = verified ]; then
     IFS=$'\t' read -r _ scope sstart send <<<"$sv"
@@ -2159,6 +2169,11 @@ rl_build_candidate() {
     scope=$(rl_redact "${scope:0:200}")
     scope_status=verified
     occ=$(rl_occurrence "$content" "$line" "$sstart" "$send")
+    # A Git replacement can change even the bytes behind a blob ID.
+    # Bind replay to the exact file used to verify this scope.
+    if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ "$deletion" = false ]; then
+      scope_digest=$(rl_sha256 <"$content") || scope_digest=''
+    fi
   fi
 
   # title, fix, migration path and claimed scope arrive pre-redacted (._red);
@@ -2174,7 +2189,8 @@ rl_build_candidate() {
     --arg text "$text" --argjson withheld "$withheld" --arg src "$src" --arg title "$title" \
     --arg fix "$fix" --arg bcc "$bcc" --arg mig "$mig" --argjson ro "$report_only" \
     --argjson defaulted "$defaulted" --argjson unmapped "$((1 - mapped))" --argjson ord "${RL_ORDINAL:-0}" \
-    --arg rev_red "$rev_red" --arg sstart "${sstart:-}" --arg send "${send:-}" '
+    --arg rev_red "$rev_red" --arg sstart "${sstart:-}" --arg send "${send:-}" --arg retry "$retry_key" --arg digest "$scope_digest" \
+    --argjson scope_rc "$scope_rc" '
     def nn: if . == "" then null else . end;
     {fingerprint: $fp,
      reviewers: ((if ($f.reviewers | type) == "array" then $f.reviewers
@@ -2194,7 +2210,10 @@ rl_build_candidate() {
      requires_verification: $f.requires_verification, pre_existing: $f.pre_existing,
      title: $title, suggested_fix: ($fix | nn), breaking_change_class: ($bcc | nn),
      migration_path: ($mig | nn), report_only: $ro, _defaulted: $defaulted, _unmapped: $unmapped,
-     _ordinals: [$ord], _span: (if $sstart == "" then null else [($sstart | tonumber), ($send | tonumber)] end)}'
+     _retry_key: (if $f.scope == $sc and $f.line == $line then ($retry | nn) else null end),
+     _ordinals: [$ord], _span: (if $sstart == "" then null else [($sstart | tonumber), ($send | tonumber)] end)}
+    + (if $scope_rc == 2 then {_ctags_failed: true} else {} end)
+    + (if $digest == "" then {} else {scope_content_sha256: $digest} end)'
 }
 
 # Candidate rows for the matching passes, \x1f-separated like the index:
@@ -2202,6 +2221,9 @@ rl_build_candidate() {
 #   7 file  8 line  9 occ  10 anchor text (normalized, or empty)
 #   11 report_only  12 input ordinals (space-joined)
 #   13 verified scope span start  14 span end (0 = EOF; both empty when unscoped)
+#   15 exact claim hash for a failed Ctags lookup, if all reviewers agree
+#   16 highest severity in the group (P0 through P3)
+#   17 failed lookup, independent of eligibility for verified replay
 RL_CAND_ROW_JQ='
   def f: (. // "") | tostring | gsub("[\u0000-\u001f]"; " ");
   def norm: gsub("\r"; "") | gsub("\t"; " ") | gsub(" +"; " ") | sub("^ "; "") | sub(" $"; "");
@@ -2210,7 +2232,8 @@ RL_CAND_ROW_JQ='
     (if .anchor_lines == null then "" else (.anchor_lines | join(" ") | norm)
        | (if test("[\u0000-\u001f\u007f]") then "" else . end) end),
     (.report_only | tostring), (._ordinals | map(tostring) | join(" ")),
-    (._span[0]? // "" | tostring), (._span[1]? // "" | tostring) ] | join("\u001f")'
+    (._span[0]? // "" | tostring), (._span[1]? // "" | tostring), (._retry_key // ""), .severity,
+    (._ctags_failed // false | tostring) ] | join("\u001f")'
 
 # --- observe: matching and append (under the lock) --------------------------
 
@@ -2405,13 +2428,15 @@ rl_observe_locked() {
   # snapshot and existing lines map through the uncommitted edits into it.
   # A finding recorded from a worktree is skipped: its line is in the
   # frame of that run's worktree, not a coordinate in its head.
-  local cocc css cend rskey rocc rsrc rdisp eid rest sv
-  local -a quals qbad ccontent
+  local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key csev warned=''
+  local -a quals qbad ccontent reused digests
   while IFS= read -r r; do
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
-    [ -n "${match[$i]:-}" ] && continue
-    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ _ _ css cend <<<"${crows[$i]}"
+    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ cro _ css cend retry_key csev _ <<<"${crows[$i]}"
+    # During an outage different claims can share an unscoped line and
+    # fingerprint. Keep that match provisional until replay is checked.
+    [ -z "${match[$i]:-}" ] || [ -n "$retry_key" ] || continue
     IFS=$'\x1f' read -r rid _rstate rfile rline rhead _rbase _ _ _ rskey rss rocc _ rsrc _ _ _ _ rdisp <<<"$r"
     [ "$rsrc" = worktree ] && continue
     if [ "$cskey" = unscoped ] && [ "$rss" = verified ]; then
@@ -2419,6 +2444,39 @@ rl_observe_locked() {
         ccontent[$i]=$(rl_candidate_content "$cfile") || ccontent[$i]=-
       fi
       [ "${ccontent[$i]}" != - ] || continue
+      if [ -n "$retry_key" ]; then
+        # The join already requires identical path, category, rule and
+        # anchor hash. Only this exact committed site has prior evidence.
+        # A competing scope or repeated occurrence makes it ambiguous.
+        if [ "$rhead" != "$RL_O_HEAD" ] || [ "$rline" != "$cline" ]; then continue; fi
+        [ -n "${RL_O_CLEAN_COMMIT:-}" ] || continue
+        if [ "$rsrc" != commit ] || [ -n "$rocc" ] || ! rl_is_sha256 "$rskey" ||
+          [ "$retry_key" != "$rskey" ] || [ "$(printf '%s' "$rdisp" | rl_sha256)" != "$rskey" ]; then
+          qbad[i]=1
+          continue
+        fi
+        # A dismissal hides the previous queue, and the latest observation
+        # can differ from the lifecycle state. Require both the effective
+        # queue and the bytes verified then. Legacy rows lack this proof.
+        if [ -z "${digests[$i]:-}" ]; then
+          digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=-
+        fi
+        rl_is_sha256 "${digests[$i]}" || continue
+        # With no fresh scope check, a dismissal covers at most its
+        # recorded severity. Both values are validated P0 through P3.
+        jq -e --arg id "$rid" --argjson ro "$cro" --arg digest "${digests[$i]}" --arg sev "$csev" '
+          .findings[] | select(.finding_id == $id)
+          | .obs.report_only == $ro and .obs.scope_content_sha256 == $digest
+            and (.state != "dismissed" or .obs.severity <= $sev)' "$(rl_tmp)/fold.json" >/dev/null || continue
+        # Inheriting an incompatible state can itself hide a blocker.
+        case "$_rstate:$cro" in
+          dismissed:* | report_only:true) ;;
+          report_only:* | *:true) continue ;;
+        esac
+        reused[i]=1
+        quals[i]="${quals[i]:-} $rid"
+        continue
+      fi
       rl_scope_still "${ccontent[$i]}" "$cfile" "$cline" "$rskey" "$rdisp" || continue
       # the span: markdown re-derives it (the display copy may be cut or
       # redacted); code re-verifies the display copy, which the hash check
@@ -2457,18 +2515,32 @@ rl_observe_locked() {
     $13 != "true" { k = $3 FS $8 FS $9 FS $7; if (k in c) { n = split(c[k], a, " "); for (j = 1; j <= n; j++) print a[j] "\037" $0 } }' \
     "$(rl_tmp)/crows" "$(rl_tmp)/index")
   for i in "${!quals[@]}"; do
-    [ -z "${match[$i]:-}" ] && [ -z "${qbad[$i]:-}" ] || continue
+    [ -z "${qbad[$i]:-}" ] || continue
     read -r eid rest <<<"${quals[$i]}"
     [ -n "$eid" ] && [ -z "$rest" ] || continue
     [[ "$claimed" == *" $eid "* ]] && continue
+    if [ -n "${match[$i]:-}" ]; then
+      [ -n "${reused[$i]:-}" ] || continue
+      claimed=${claimed/" ${match[$i]} "/" "}
+    fi
     match[$i]=$eid via[$i]=scope
     claimed="$claimed$eid "
-    # an unscoped observation keeps the finding's verified scope, which
-    # was just re-checked at its line, and its scoped fingerprint: a
-    # line-keyed one would let Pass B skip that check next time
+    if [ -n "${reused[$i]:-}" ] && [ -z "$warned" ]; then
+      rl_err "ctags unavailable, retaining previously verified scope at the same committed site"
+      warned=1
+    fi
+    # Keep the verified scope and its fingerprint. A line-keyed fingerprint
+    # would let Pass B skip the scope check next time.
     if [ -n "${ccontent[$i]:-}" ]; then
-      inherit[$i]=$(jq -ce --arg id "$eid" '.findings[] | select(.finding_id == $id)
-        | .obs | {fingerprint, scope, scope_key, scope_status, occ}' "$(rl_tmp)/fold.json") || {
+      # A successful Pass D lookup verifies today's file. An outage can
+      # carry the digest forward only after the comparison above.
+      if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ -z "${reused[$i]:-}" ]; then
+        digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=''
+      fi
+      inherit[$i]=$(jq -ce --arg id "$eid" --arg digest "${digests[$i]:-}" '
+        .findings[] | select(.finding_id == $id)
+        | .obs | {fingerprint, scope, scope_key, scope_status, occ}
+        + (if $digest == "" then {} else {scope_content_sha256: $digest} end)' "$(rl_tmp)/fold.json") || {
         rl_err "observe: could not read the scope of $eid; nothing was written"
         return 1
       }
@@ -2491,7 +2563,7 @@ rl_observe_locked() {
   fi
 
   # Actions.
-  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at
+  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at ctags_failed
   # Get both timestamps before appending any observations.
   if ! at=$(rl_now) || [ -z "$at" ] || ! reviewed_at=$(rl_epoch); then
     rl_err "observe: clock unavailable for PR #$RL_O_PR. Fix the clock and retry observe"
@@ -2500,7 +2572,7 @@ rl_observe_locked() {
   RL_AT=$at
   for ((i = 0; i < n; i++)); do
     c="${cands[$i]}"
-    IFS=$'\x1f' read -r cfp _ _ _ _ _ _ _ _ _ cro cords _ <<<"${crows[$i]}"
+    IFS=$'\x1f' read -r cfp _ _ _ _ _ _ _ _ _ cro cords _ _ _ _ ctags_failed <<<"${crows[$i]}"
     id="${match[$i]:-}"
     [ -n "${inherit[$i]:-}" ] && c=$(jq -c --argjson s "${inherit[$i]}" '. + $s' <<<"$c")
     if [ -z "$id" ]; then
@@ -2545,6 +2617,14 @@ rl_observe_locked() {
         status=reopened
         ;;
       *)
+        # A failed lookup cannot downgrade a pending ID, even when only
+        # the unscoped line matched. Preserve the group's actual report.
+        if [ "$ctags_failed" = true ] && [ "$state" != report_only ]; then
+          c=$(jq -ce --arg id "$id" --slurpfile fold "$(rl_tmp)/fold.json" '
+            ($fold[0].findings[] | select(.finding_id == $id) | .obs.severity) as $prior
+            | if $prior < .severity then .reported_severity = .severity | .severity = $prior else . end
+          ' <<<"$c") || { rl_record_failed "$f"; return 1; }
+        fi
         rl_stage_observation "$c" "$id" "$at" || { rl_record_failed "$f"; return 1; }
         merged=$((merged + 1))
         status=merged
@@ -2588,7 +2668,7 @@ rl_observe_locked() {
 rl_observation_record() {
   jq -c --arg id "$2" --argjson pr "$RL_O_PR" --arg H "$RL_O_HEAD" --arg B "$RL_O_BASE" --arg at "$3" \
     --arg run "$RL_O_RUN" --arg src "$RL_O_SOURCE" --arg step "$RL_O_STEP" --arg state "${4:-}" '
-    ({v: 1, type: "observation", finding_id: $id} + del(.report_only, ._ordinals, ._defaulted, ._unmapped, ._span)
+    ({v: 1, type: "observation", finding_id: $id} + del(._ordinals, ._defaulted, ._unmapped, ._span, ._retry_key, ._ctags_failed)
      + {pr: $pr, head_sha: $H, base_sha: (if $B == "" then null else $B end), at: $at, run_id: $run, source: $src, step: $step}),
     (if $state == "" then empty else
       {v: 1, type: "transition", finding_id: $id, state: $state, reason: null, head_sha: $H, at: $at,
@@ -2710,6 +2790,12 @@ cmd_observe() {
   # once, in this shell, so every per-finding subshell inherits the result
   rl_load_core || true
   rl_ctags_usable || true
+  # A replacement may disappear before replay. Require a clean namespace
+  # both when recording evidence and when relying on it during an outage.
+  local RL_O_CLEAN_COMMIT='' replacements
+  if [ "$src" = commit ] && replacements=$(git replace -l 2>/dev/null) && [ -z "$replacements" ]; then
+    RL_O_CLEAN_COMMIT=1
+  fi
   : >|"$(rl_tmp)/cands.jsonl"
   : >|"$(rl_tmp)/rejected.tsv"
   # Every model-authored text field, redacted in one batch. Any ._red the
@@ -2758,12 +2844,16 @@ cmd_observe() {
     | if $c.scope_status == "unscoped" and ($c.deletion | not) then
         ([ $sc[] | select(.file == $c.file and .category == $c.category and .rule == $c.rule
              and .anchor_hash == $c.anchor_hash and .line == $c.line) ] | unique_by(.fingerprint)) as $m
-        | if ($m | length) == 1 then $c + ($m[0] | {fingerprint, scope, scope_key, scope_status, occ, _span}) else $c end
+        | if ($m | length) == 1 then $c + ($m[0] | {fingerprint, scope, scope_key, scope_status, occ, _span}
+            + (if has("scope_content_sha256") then {scope_content_sha256} else {} end)) else $c end
       else $c end' "$(rl_tmp)/cands.jsonl" >|"$(rl_tmp)/cands.coalesced.jsonl" || rl_die 1 "observe: batch scope merge failed"
   mv -f -- "$(rl_tmp)/cands.coalesced.jsonl" "$(rl_tmp)/cands.jsonl"
-  # One candidate per fingerprint per run: merge two reviewers' copies.
+  # An unavailable lookup gives different claims the same unscoped
+  # fingerprint. Never suppress the group using just one member's claim.
   jq -sc 'group_by(.fingerprint) | map(
-      .[0] + {_ordinals: (map(._ordinals[]) | sort), _defaulted: 0, _unmapped: 0, reviewers: (map(.reviewers[]) | unique), severity: (map(.severity) | min),
+      .[0] + (if any(._ctags_failed) then {_ctags_failed: true} else {} end)
+      + {_retry_key: (map(._retry_key) | unique | if length == 1 then .[0] else null end),
+              _ordinals: (map(._ordinals[]) | sort), _defaulted: 0, _unmapped: 0, reviewers: (map(.reviewers[]) | unique), severity: (map(.severity) | min),
               confidence: (map(.confidence) | max), report_only: (all(.report_only))}) | .[]' \
     "$(rl_tmp)/cands.jsonl" >|"$(rl_tmp)/grouped.jsonl" || rl_die 1 "observe: grouping failed"
   read -r RL_O_DEFAULTED RL_O_UNMAPPED < <(jq -rs '"\(map(._defaulted) | add // 0) \(map(._unmapped) | add // 0)"' "$(rl_tmp)/cands.jsonl")

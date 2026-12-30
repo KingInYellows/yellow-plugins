@@ -662,7 +662,10 @@ carries the anchored line and the `Reading ratelimited (callers)` rule from
   (hence the required `yellow-core` dependency) plus a fail-closed credential
   pass; without yellow-core the library withholds all model-authored text.
   Requires `jq`, `flock`, `realpath` and git >= 2.31; universal-ctags is
-  optional (code scopes fall back to `unscoped`).
+  optional. New code scopes fall back to `unscoped`. During a Ctags outage,
+  `observe` warns before it reuses an unambiguous prior verification at the
+  same committed site. The original scope and the full claim must each
+  match the stored scope hash.
 - `/review:pr` and `/review:all` call it at Step 3e (dismissed-findings
   context), after Step 6's partition (`observe --step 6`), Step 7 (`applied`),
   after Step 8 (`observe --step 8 --anchor-source worktree`) and Step 9
@@ -887,8 +890,9 @@ in the transcript (Ctrl-O) on a second `/review:pr` run within the hour.
   skip locally when ctags is absent and fail when `CI` is set, because CI
   installs ctags in `yellow-review-shell-tests`
 - `review-ledger-ctags.bats` — a Ctags stub exercises long version and field
-  output, stable finding IDs, cached decisions and probes that fail or
-  stall after printing a match. Both probes and extraction use
+  output, stable finding IDs across outages, mixed and redacted claims,
+  cached decisions and probes that fail or stall after printing a match.
+  Both probes and extraction use
   `--options=NONE` and the same deadline. Without `timeout` or `gtimeout`
   supporting `-k`, the cases skip locally and fail in CI.
 - `session-start.bats` — the hook's counts, orphan and stale-state handling,
