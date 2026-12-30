@@ -326,6 +326,28 @@ seed_verified_site() {
   fold | jq -e '.merge_blocking == 0'
 }
 
+@test "without a ctags command, only a verified scope keeps the higher severity" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head verified unscoped
+  head=$(commit_all nested)
+  # Hide every ctags, also one that the host has installed.
+  without_ctags() {
+    (
+      command() { case "$*" in '-v ctags') return 1 ;; *) builtin command "$@" ;; esac; }
+      export -f command
+      rm -f "$BATS_TEST_TMPDIR/bin/ctags"
+      observe "$@"
+    )
+  }
+  verified=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","severity":"P1"}')
+  unscoped=$(finding n.py 1 '{"scope":"Admin.other","queue":"residual","severity":"P1","title":"another"}')
+  observe "$head" "[$verified,$unscoped]" | jq -e '.new == 2'
+  fold | jq -e '[.findings[].obs.scope_status] | sort == ["unscoped","verified"]'
+  without_ctags "$head" "[$(jq -c '.severity = "P3"' <<< "$verified"),$(jq -c '.severity = "P3"' <<< "$unscoped")]" \
+    | jq -e '.merged == 2'
+  fold | jq -e '[.findings[].obs | [.scope_status, .severity]] | sort == [["unscoped","P3"],["verified","P1"]]'
+}
+
 @test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {
   printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
   local head minor blocker id

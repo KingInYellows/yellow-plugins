@@ -2563,7 +2563,8 @@ rl_observe_locked() {
   fi
 
   # Actions.
-  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at ctags_failed
+  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at ctags_failed ctags_installed=false
+  if command -v ctags >/dev/null 2>&1; then ctags_installed=true; fi
   # Get both timestamps before appending any observations.
   if ! at=$(rl_now) || [ -z "$at" ] || ! reviewed_at=$(rl_epoch); then
     rl_err "observe: clock unavailable for PR #$RL_O_PR. Fix the clock and retry observe"
@@ -2619,10 +2620,13 @@ rl_observe_locked() {
       *)
         # A failed lookup cannot downgrade a pending ID, even when only
         # the unscoped line matched. Preserve the group's actual report.
+        # Without Ctags installed there is no outage to wait out. A finding
+        # that never had a verified scope takes the new severity then, or it
+        # could never stop blocking on that machine.
         if [ "$ctags_failed" = true ] && [ "$state" != report_only ]; then
-          c=$(jq -ce --arg id "$id" --slurpfile fold "$(rl_tmp)/fold.json" '
-            ($fold[0].findings[] | select(.finding_id == $id) | .obs.severity) as $prior
-            | if $prior < .severity then .reported_severity = .severity | .severity = $prior else . end
+          c=$(jq -ce --arg id "$id" --argjson installed "$ctags_installed" --slurpfile fold "$(rl_tmp)/fold.json" '
+            ($fold[0].findings[] | select(.finding_id == $id) | .obs) as $obs | $obs.severity as $prior
+            | if $prior < .severity and ($installed or $obs.scope_status == "verified") then .reported_severity = .severity | .severity = $prior else . end
           ' <<<"$c") || { rl_record_failed "$f"; return 1; }
         fi
         rl_stage_observation "$c" "$id" "$at" || { rl_record_failed "$f"; return 1; }
