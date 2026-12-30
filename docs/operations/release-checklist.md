@@ -659,6 +659,24 @@ disabled, nothing can publish, so wait instead of tagging by hand.
   echo "Merge commit: $MERGE_SHA"
   ```
 
+- [ ] Confirm that Git and `gh` use the same repository. In a fork checkout,
+      `origin` can be the fork while `gh` works on the upstream repository.
+      Keep `$REPO` for the steps below.
+
+  ```bash
+  REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+  for url in "$(git remote get-url origin)" "$(git remote get-url --push origin)"; do
+    slug=$(printf '%s\n' "$url" | sed -E 's#/$##; s#\.git$##; s#.*[:/]([^/:]+/[^/]+)$#\1#')
+    # GitHub ignores case in owner and repository names.
+    if [ -z "$REPO" ] || ! printf '%s\n' "$slug" | grep -Fqix -- "$REPO"; then
+      echo "origin uses $slug but gh uses ${REPO:-nothing}. Stop." >&2
+      REPO=""
+      break
+    fi
+  done
+  echo "Repository: ${REPO:-not verified}"
+  ```
+
 - [ ] Create annotated tag on that exact commit (not local `HEAD`), or reuse one
       a partial run already pushed
 
@@ -702,14 +720,17 @@ disabled, nothing can publish, so wait instead of tagging by hand.
   fi
   ```
 
-- [ ] Push only a verified tag that is still missing remotely. Reuse
-      `$VERSION` from the merge commit. Pin the local tag object so a change
-      to the ref between checks cannot publish a different commit.
+- [ ] Push only a verified tag that is still missing remotely, and only when no
+      Release exists for it. A Release without its tag means that something
+      else published it, so reconcile the two first. Reuse `$VERSION` from the
+      merge commit. Pin the local tag object so a change to the ref between
+      checks cannot publish a different commit.
 
   ```bash
   # Refuses to run unless the previous step verified or created the tag.
   (
     [ "$TAG_OK" = 1 ] || { echo 'Tag not verified. Stop.' >&2; exit 1; }
+    : "${REPO:?Confirm the repository first}"
     if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
       echo "Remote v$VERSION already exists."
     elif [ "$?" -eq 2 ]; then
@@ -719,7 +740,18 @@ disabled, nothing can publish, so wait instead of tagging by hand.
         echo 'Local tag changed. Stop.' >&2
         exit 1
       }
-      git push origin "${object}:refs/tags/v$VERSION"
+      # Confirm access before accepting a 404 for this specific Release.
+      gh api --silent "repos/$REPO/releases?per_page=1" || exit 1
+      if reason=$(gh api "repos/$REPO/releases/tags/v$VERSION" 2>&1 >/dev/null); then
+        echo "Release v$VERSION exists without its tag. Stop." >&2
+        exit 1
+      fi
+      case "$reason" in
+        *'(HTTP 404)') ;;
+        *) echo 'Release lookup failed. Stop.' >&2; exit 1 ;;
+      esac
+      # push.followTags would also publish other local tags.
+      git push --no-follow-tags origin "${object}:refs/tags/v$VERSION"
     else
       echo 'Tag lookup failed. Stop.' >&2
       exit 1
@@ -737,6 +769,7 @@ disabled, nothing can publish, so wait instead of tagging by hand.
     set -eo pipefail
     [ "${TAG_OK:-}" = 1 ] || { echo 'Verify the tag first.' >&2; exit 1; }
     tag="v${VERSION:?Read the version from the merge commit first}"
+    : "${REPO:?Confirm the repository first}"
     workflow=version-packages.yml
     me=$(gh api user -q .login)
     [ -n "$me" ] || exit 1
@@ -747,8 +780,8 @@ disabled, nothing can publish, so wait instead of tagging by hand.
       exit 1
     fi
     # Confirm access before accepting a 404 for this specific tag.
-    gh api --silent 'repos/{owner}/{repo}/releases?per_page=1'
-    if reason=$(gh api "repos/{owner}/{repo}/releases/tags/$tag" 2>&1 >/dev/null); then
+    gh api --silent "repos/$REPO/releases?per_page=1"
+    if reason=$(gh api "repos/$REPO/releases/tags/$tag" 2>&1 >/dev/null); then
       echo "Stop. Release $tag already exists." >&2
       exit 1
     fi
@@ -757,22 +790,22 @@ disabled, nothing can publish, so wait instead of tagging by hand.
       *) echo 'Release lookup failed. Stop.' >&2; exit 1 ;;
     esac
     for state in requested waiting pending queued in_progress; do
-      count=$(gh run list --workflow "$workflow" --status "$state" --limit 1 \
+      count=$(gh run list --repo "$REPO" --workflow "$workflow" --status "$state" --limit 1 \
         --json databaseId -q 'length')
       [ "$count" = 0 ] || { echo 'Check active runs before retrying.' >&2; exit 1; }
     done
-    url=$(gh workflow run "$workflow" --ref "$tag" -f force_publish=true)
+    url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$tag" -f force_publish=true)
     printf '%s\n' "$url"
     case "$url" in https://*/actions/runs/*) ;; *) exit 1 ;; esac
     id=${url##*/}
     case "$id" in ''|*[!0-9]*) exit 1 ;; esac
-    actual=$(gh api "repos/{owner}/{repo}/actions/runs/$id" \
+    actual=$(gh api "repos/$REPO/actions/runs/$id" \
       -q '[.html_url, .path, .event, .actor.login, .head_branch, .head_sha] | join(" ")')
     if [ "$actual" != "$url .github/workflows/$workflow workflow_dispatch $me $tag $MERGE_SHA" ]; then
       echo 'Unexpected recovery run. Check Actions.' >&2
       exit 1
     fi
-    gh run watch "$id" --exit-status
+    gh run watch "$id" --repo "$REPO" --exit-status
   )
   ```
 
