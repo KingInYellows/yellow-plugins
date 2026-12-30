@@ -256,6 +256,11 @@ the reference.
   rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including
   `yellow-research@inline` for source siblings with a matching install path. Unknown or disabled state at
   either location returns empty success, even for writes.
+- `delegation-worktree.py` and `delegation/` — use `python3 -I` from the caller
+  root to isolate selected local edits and recover worker-only patches. Requires
+  Git 2.33.0 or newer and Python 3.9+ on POSIX with `flock`.
+  Follow the [host contract](references/delegation-worktree.md) and stop writers
+  before collection or cleanup.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`

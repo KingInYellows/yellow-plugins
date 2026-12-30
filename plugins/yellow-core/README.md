@@ -153,6 +153,14 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 `replaced`, `owner`, `rebasing`, `busy` or `unreadable`, and an unrecorded one
 `not recorded`.
 
+### Isolated local work
+
+A host can use the [delegation worktree helper](references/delegation-worktree.md)
+to preview selected unfinished files, start a detached worktree at local HEAD
+and recover a patch containing only worker edits. It requires Git 2.33.0 or
+newer and Python 3.9+ on POSIX with `flock`. The host controls worker execution,
+access and patch application.
+
 ## Statusline
 
 In Git Bash on Windows, Claude Code passes the plugin path to these commands.

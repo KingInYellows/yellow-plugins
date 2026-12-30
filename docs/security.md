@@ -1153,6 +1153,21 @@ directory, session context metrics). The boundary:
   `context-observations/` directory also clears its history, and
   `statusline-settings.py remove` disables the observer entirely.
 
+### Local delegation worktrees (yellow-core)
+
+[The worktree helper](../plugins/yellow-core/references/delegation-worktree.md)
+reads local Git objects and explicit selected inputs. The checkout, history,
+toolchain and private state root must already be trusted. Ignore rules and
+credential screens provide limited filtering. Keep preview text local and treat
+all file contents, paths and patches as untrusted data.
+
+Each detached worktree shares Git metadata and OS access with the caller.
+Execution isolation, permissions and stopping writers belong to the host. The
+helper keeps records, private objects and worker patches outside checkouts.
+It deregisters only a proven-owned unchanged baseline. Interrupted operations,
+edits and unexpected artifacts need inspection. Retain private state for
+recovery and manage its lifetime separately.
+
 ### Worktree Restack State (yellow-core)
 
 `/worktree:restack` (`skills/git-worktree/scripts/worktree-restack.sh`)
