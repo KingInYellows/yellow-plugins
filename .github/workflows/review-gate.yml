@@ -86,11 +86,12 @@ jobs:
         with:
           node-version: '22'
 
-      # Pinned CLI: 2.1.316 is the release yellow-review's CLAUDE.md records
-      # loading plugin workflows/ (claude-code-action's 2.1.293 is unverified).
+      # Pinned CLI: 2.1.358 is the release the 2026-12-30 eval ran on
+      # (scripts/ci/review-gate/README.md). Change it after a weekly eval, not
+      # before one.
       - name: Install Claude Code
         if: steps.gate.outputs.run == 'true'
-        run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.316
+        run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358
 
       - name: Prepare args
         if: steps.gate.outputs.run == 'true'

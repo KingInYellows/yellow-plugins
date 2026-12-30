@@ -124,11 +124,15 @@ tier always adds `adversarial-reviewer`, `reliability-reviewer` and
 
 ## CLI version
 
-The job installs `@anthropic-ai/claude-code@2.1.316` itself instead of using
+The job installs `@anthropic-ai/claude-code@2.1.358` itself instead of using
 `claude-code-action` (which pins 2.1.293, not checked for plugin `workflows/`).
 On 2026-11-03 a local `ci.py run` on 2.1.316 against a planted zsh `noclobber`
 bug in a docs block finished in 48 s with 8 agents, waited for the workflow, and
-returned it as an Important P1.
+returned it as an Important P1. The
+[2026-12-30 eval](../../eval/review-gate/results-2026-12-30.md) ran the same
+`claude -p` argv on 2.1.358, mostly on the 5.6 models; this job stays on the 5.5
+models through its `ANTHROPIC_DEFAULT_*_MODEL` settings. Change the version
+after a weekly eval, not before one, so results stay comparable.
 
 ## Tests
 
