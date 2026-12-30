@@ -99,16 +99,15 @@ your confirmation), so a missed closing word is caught on the next sync.
 
 ## Limitations
 
-- A manual `/linear:sync` can post a PR link **before** asking about a status
-  change. Declining that change leaves the comment in place. For a read-only
-  check, view the issue and PR directly. Check existing comments before
-  retrying. With `--after-submit`, which `/flow:work` passes, and a PR on the
-  current branch, a move to In Progress or In Review applies without asking.
-  Without a PR, sync still asks. Done always asks.
-- `/linear:work` checks standard status names before it fetches the team's
-  workflow. A renamed completed or review state may receive no warning, and
-  choosing a planning option can then move the issue back to In Progress. Check
-  the issue's status and assignee in Linear before starting work. **Just load
+- `/linear:sync` asks once, before it writes anything, when a status change
+  needs your answer. Cancel leaves no comment and no status change. When there
+  is no status change to ask about, a missing PR link is added without asking.
+  With `--after-submit`, which `/flow:work` passes, and a PR on the current
+  branch, a move to In Progress or In Review applies without asking. Without a
+  PR, sync still asks. Done always asks.
+- `/linear:work` reads the team's own workflow to warn about finished or
+  in-review issues. Linear gives review states no type of their own, so any
+  started status other than In Progress gets the review warning. **Just load
   context** skips the status update but still writes a local brainstorm
   document.
 - MCP-only — no offline mode
