@@ -139,6 +139,13 @@ describe('SHC-011 mktemp templates', () => {
     expect(details(text)).toEqual(['1:/tmp/a-XXXXXX.txt', '2:b-XXXXXX.md']);
   });
 
+  it.each([
+    ["printf '%s\\n' 'mktemp # example'; mktemp /tmp/b-XXXXXX.txt"],
+    ['echo "it\'s mktemp # here"; mktemp /tmp/b-XXXXXX.txt'],
+  ])('checks a call after a quoted hash: %s', (text) => {
+    expect(details(text, 'plugins/p/x.sh')).toEqual(['1:/tmp/b-XXXXXX.txt']);
+  });
+
   it('does not continue a trailing comment past a backslash', () => {
     const text = 'mktemp /tmp/a-XXXXXX #\\\nmktemp /tmp/b-XXXXXX.txt';
     expect(details(text, 'plugins/p/x.sh')).toEqual(['2:/tmp/b-XXXXXX.txt']);
