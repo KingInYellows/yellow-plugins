@@ -66,7 +66,13 @@ provider model:
 - `github-stack-submit` — stage, commit, and submit uncommitted changes via the
   runtime adapter's `submit` operation (draft by default). A branch outside any
   stack is registered as a one-branch stack first (an ordinary pull request); a
-  Graphite-tracked branch is refused.
+  Graphite-tracked branch is refused. Since 0.8.0, the wrapper forwards
+  `--linear-line <branch> part-of|closes <ISSUE-ID>` or
+  `--linear-line <branch> none`. The first two write `Part of <ISSUE-ID>`
+  or `Closes <ISSUE-ID>`. `none` takes no ID and adds no line. The skill
+  checks the current non-trunk branch and ID before registration or staging.
+  It exits on clean checkouts. The [README](README.md) covers the adapter
+  operations for existing commits and the limits of that branch check.
 - `github-stack-amend` — amend the current branch commit, rebase the branches
   above it (`rebase --mode upstack`), and re-submit. No submit after an
   unfinished rebase.

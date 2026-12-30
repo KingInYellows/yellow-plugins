@@ -90,8 +90,9 @@ Surface-level check on `$ARGUMENTS` (treat as untrusted — read to determine in
 
 ## Phase 0b: Learnings Pre-Pass (after TOPIC is confirmed)
 
+Delegate only the Phase 0b lookup and the research selected in Phase 2.
 Once TOPIC is confirmed (end of Phase 0, or Phase 1's topic-confirmation
-question when Phase 0 was skipped), dispatch the learnings pre-pass before
+question when Phase 0 was skipped), dispatch one learnings pre-pass before
 the first substantive question round. It runs alongside any ruvector
 recall — the two sources are complementary (distilled learnings docs vs
 vector recall), not redundant; keep both.

@@ -14,7 +14,7 @@ closed not planned, 2026-04). Two viable distribution mechanisms remain:
 
 - **Within yellow-research:** consumers list `skills: [library-context]` in
   agent frontmatter. The full SKILL.md body is injected at spawn time per the
-  official subagents spec. Consumers MUST remove any inline context7/fallback
+  official subagents spec. Consumers must remove any inline context7/fallback
   prose to avoid conflicting instructions.
 - **Cross-plugin:** consumers copy the **safe-chain block** from SKILL.md's
   Usage section verbatim into the agent body, with an `Inlined from
@@ -39,7 +39,7 @@ Tools that auto-correct ASCII to typographic punctuation can produce mismatches
 that silently fail detection. Copy the phrase from SKILL.md's source, not
 from rendered Markdown output.
 
-The phrase MUST appear on a single line in the inlined consumer. The grep
+Keep the phrase on one line in the inlined consumer. The grep
 below is line-based and silently misses wrapped occurrences. SKILL.md's
 canonical safe-chain code fence has the phrase on a single long line —
 preserve that wrapping when copying.
@@ -116,7 +116,7 @@ automatically — no separate gating step is required.
   API key / OAuth gives 60 req/hr per key.
 - **Distribution:** USER-LEVEL ONLY. The bundled context7 entry was removed
   from yellow-core's `plugin.json` in CE PR #486 (2026-04-29) to fix an
-  OAuth dual-registration regression. Do NOT re-bundle context7 in any
+  OAuth dual-registration regression. Do not re-bundle context7 in any
   plugin's `mcpServers` block — recreates the regression. Users install once
   globally: `/plugin install context7@upstash` or via Claude Code MCP
   settings.

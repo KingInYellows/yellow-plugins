@@ -14,7 +14,8 @@
  * the last preview showed.
  *
  * The notes stand between two marker comments. Only a matched pair outside a
- * code fence is replaced, so text that someone added around it stays.
+ * code fence is replaced, so text that someone added around it stays. Without
+ * a pair, a pre-existing heading has unknown ownership and needs human review.
  *
  * The first line of the output says what happened:
  *   notes ready          preview: ask the user, then publish
@@ -30,11 +31,10 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const START = '<!-- flow:work review notes: start -->';
-const END = '<!-- flow:work review notes: end -->';
+const { START, END, scanNotes } = require('./flow-work-review-markdown');
 
-const BLANK_START = /^(?:[ \t]*\r?\n)+|^[ \t]+$/;
-const BLANK_END = /(?:\r?\n[ \t]*)+$|^\s+$/;
+const BLANK_START = /^(?:[ \t]*[\r\n])+|^[ \t]+$/;
+const BLANK_END = /(?:[\r\n][ \t]*)+$|^\s+$/;
 
 function run(bin, args) {
   const result = spawnSync(bin, args, {
@@ -45,52 +45,51 @@ function run(bin, args) {
   return result;
 }
 
-/** Character ranges of the marked blocks, end markers included. */
-function markedBlocks(body) {
-  const blocks = [];
-  let fence = '';
-  let start = -1;
-  let at = 0;
-  for (const raw of body.split('\n')) {
-    const line = raw.replace(/\r$/, '');
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (mark && !fence) fence = mark[1];
-    else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
-    else if (!fence && line === START) start = at;
-    else if (!fence && line === END && start !== -1) {
-      blocks.push([start, at + line.length]);
-      start = -1;
-    }
-    at += raw.length + 1;
-  }
-  return blocks;
+function markedNotes(notes) {
+  if (!notes) return '';
+  const { needsBlankLine } = scanNotes(notes, 'notes.md');
+  return `${START}\n## Review notes\n\n${notes}${needsBlankLine ? '\n' : ''}\n${END}`;
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */
-function withNotes(body, notes) {
-  const block = notes && `${START}\n## Review notes\n\n${notes}\n${END}`;
-  const blocks = markedBlocks(body);
+function withNotes(body, notes, scan = scanNotes(body, 'the PR body')) {
+  const { blocks, unmarked } = scan;
+  const block = markedNotes(notes);
   if (blocks.length === 0) {
+    // An old release appended free-form notes with no end marker. Even the
+    // next heading is no proof of where a human footer starts.
+    if (unmarked)
+      throw new Error(
+        'unmarked "Review notes" section left untouched. Rename the heading or use the exact marker lines in the yellow-core README under "Earlier review notes".'
+      );
     if (!block) return body;
     const text = body.replace(BLANK_END, '');
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
+  return replaceMarkedBlocks(body, blocks, block);
+}
+
+function replaceMarkedBlocks(body, blocks, block) {
   let result = body;
-  blocks.reverse().forEach(([start, end], index) => {
-    // The first block in the body is the last one here.
-    const keep = block && index === blocks.length - 1;
+  // Edit from the end to preserve offsets. Only the first block survives.
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const [start, end] = blocks[index];
     const before = result.slice(0, start);
     const after = result.slice(end);
-    if (keep) {
-      result = before + block + after;
-      return;
-    }
+    if (block && index === 0) return before + block + after;
     // Drop only blank lines, so that the indentation of the next line stays.
     const head = before.replace(BLANK_END, '');
     const tail = after.replace(BLANK_START, '');
     result = head + (head && tail ? '\n\n' : '') + tail;
-  });
+  }
   return result;
+}
+
+function matchesPrUrl(value, pr) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const { host, pathname } = new URL(value);
+  const match = /^\/[\w-]+\/[\w.-]+\/pull\/([1-9]\d*)$/.exec(pathname);
+  return value === `https://${host}${pathname}` && match?.[1] === pr;
 }
 
 function readPr(pr) {
@@ -99,7 +98,7 @@ function readPr(pr) {
     'view',
     pr,
     '--json',
-    'body,headRefName,headRefOid',
+    'id,url,number,state,isCrossRepository,body,headRefName,headRefOid',
   ]);
   let data = null;
   if (view.status === 0) {
@@ -111,16 +110,26 @@ function readPr(pr) {
   }
   if (
     !data ||
+    typeof data.id !== 'string' ||
+    !data.id ||
+    !matchesPrUrl(data.url, pr) ||
+    !Number.isSafeInteger(data.number) ||
+    data.number !== Number(pr) ||
+    typeof data.isCrossRepository !== 'boolean' ||
     typeof data.body !== 'string' ||
+    typeof data.headRefName !== 'string' ||
     !data.headRefName ||
-    !data.headRefOid
+    typeof data.headRefOid !== 'string' ||
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(data.headRefOid)
   )
     throw new Error(`PR #${pr} could not be read.`);
+  if (data.state !== 'OPEN') throw new Error(`PR #${pr} is no longer open.`);
+  // rev-parse can resolve a tag named refs/heads/<branch> after deletion.
   const tip = run('git', [
-    'rev-parse',
+    'show-ref',
     '--verify',
-    '--quiet',
-    `refs/heads/${data.headRefName}^{commit}`,
+    '--hash',
+    `refs/heads/${data.headRefName}`,
   ]);
   if (tip.status !== 0)
     throw new Error(`the branch of PR #${pr} does not exist locally.`);
@@ -133,14 +142,19 @@ function readPr(pr) {
 
 function quotedDiff(dir, before, after) {
   const files = ['old', 'new'].map((name) => path.join(dir, `body.${name}`));
+  // diff reads LF-delimited lines. Only normalize its display copies.
   [before, after].forEach((text, i) =>
-    fs.writeFileSync(files[i], text.endsWith('\n') ? text : `${text}\n`)
+    fs.writeFileSync(files[i], text.replace(/\r\n?/g, '\n'))
   );
   const diff = run('diff', ['-u', '--', ...files]);
   if (diff.status !== 0 && diff.status !== 1)
     throw new Error('the change could not be shown.');
+  const output =
+    diff.status === 0
+      ? 'Only line endings changed. The marked notes will use LF.'
+      : diff.stdout;
   // Indented, so that no quoted line can pass for the end marker.
-  const lines = diff.stdout
+  const lines = output
     // eslint-disable-next-line no-control-regex
     .replace(/[\0-\x08\x0b-\x1f\x7f]/g, '')
     .trimEnd()
@@ -153,34 +167,59 @@ function quotedDiff(dir, before, after) {
   ].join('\n');
 }
 
+function readNotes(dir) {
+  let notes;
+  try {
+    notes = fs
+      .readFileSync(path.join(dir, 'notes.md'), 'utf8')
+      .replace(/\r\n?/g, '\n')
+      .trim();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('notes.md could not be read.');
+  }
+  if (!notes) throw new Error('notes.md is missing or empty.');
+  if (notes.includes(START) || notes.includes(END))
+    throw new Error('the notes contain a marker comment.');
+  return notes;
+}
+
+function unmarkedNotice(clear) {
+  const action = clear
+    ? 'After clearing, later updates will stop until you rename or mark it.'
+    : 'Check it for stale notes.';
+  return '\nA separate unmarked Review notes section remains. ' + action;
+}
+
 function preview(pr, dir, commit, clear) {
   const prepared = path.join(dir, 'prepared.json');
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(prepared, { force: true });
-  let notes = '';
-  if (!clear) {
-    try {
-      notes = fs
-        .readFileSync(path.join(dir, 'notes.md'), 'utf8')
-        .replace(/\r\n/g, '\n')
-        .trim();
-    } catch {
-      // Reported below.
-    }
-    if (!notes) throw new Error('notes.md is missing or empty.');
-    if (notes.includes(START) || notes.includes(END))
-      throw new Error('the notes contain a marker comment.');
-  }
-  const { body, headRefOid } = readPr(pr);
+  const notes = clear ? '' : readNotes(dir);
+  const { id, url, isCrossRepository, body, headRefName, headRefOid } =
+    readPr(pr);
   if (headRefOid !== commit)
     throw new Error(
       `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
     );
-  const next = withNotes(body, notes);
-  if (next === body) return 'notes unchanged';
+  const scan = scanNotes(body, 'the PR body');
+  const next = withNotes(body, notes, scan);
+  const notice = scan.unmarked ? unmarkedNotice(clear) : '';
+  if (next === body) return `notes unchanged${notice}`;
   const diff = quotedDiff(dir, body, next);
-  fs.writeFileSync(prepared, JSON.stringify({ pr, body, headRefOid, next }));
-  return `notes ready\n${diff}`;
+  fs.writeFileSync(
+    prepared,
+    JSON.stringify({
+      pr,
+      id,
+      url,
+      isCrossRepository,
+      body,
+      headRefName,
+      headRefOid,
+      next,
+    })
+  );
+  return `notes ready${notice}\n${diff}`;
 }
 
 function publish(pr, dir) {
@@ -194,11 +233,19 @@ function publish(pr, dir) {
   if (!prepared || prepared.pr !== pr)
     throw new Error(`there is no finished preview for PR #${pr}.`);
   const now = readPr(pr);
-  if (now.body !== prepared.body || now.headRefOid !== prepared.headRefOid)
+  if (
+    now.id !== prepared.id ||
+    now.url !== prepared.url ||
+    now.isCrossRepository !== prepared.isCrossRepository ||
+    now.body !== prepared.body ||
+    now.headRefName !== prepared.headRefName ||
+    now.headRefOid !== prepared.headRefOid
+  )
     throw new Error(`PR #${pr} changed after the preview.`);
   const next = path.join(dir, 'body.md');
   fs.writeFileSync(next, prepared.next);
-  if (run('gh', ['pr', 'edit', pr, '--body-file', next]).status !== 0)
+  // A number alone would resolve the default repository again after the check.
+  if (run('gh', ['pr', 'edit', now.url, '--body-file', next]).status !== 0)
     throw new Error(`gh could not edit PR #${pr}.`);
   fs.rmSync(file, { force: true });
   return 'notes added';

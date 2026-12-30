@@ -40,7 +40,7 @@ characters, use AskUserQuestion:
 
 Collect context to pass to Codex. The task description (from `$ARGUMENTS` or
 the Step 2 AskUserQuestion answer) may contain shell syntax such as `$(...)`
-or backticks — e.g. a pasted error message. Do NOT interpolate it directly
+or backticks — e.g. a pasted error message. Do not interpolate it directly
 into bash source. Instead, use the Write tool to save it verbatim to a temp
 file, then read the file's content back as plain data:
 
@@ -49,11 +49,9 @@ TASK_DESC_FILE=$(mktemp /tmp/codex-rescue-task-XXXXXX) && printf '%s\n' "$TASK_D
 ```
 
 Capture the literal path this prints. Use the Write tool to write the task
-description from Step 2, verbatim, to that literal path. Bash variables do
-NOT survive across separate Bash invocations — the Step 4 block below
-re-derives everything it needs and reads the task file by its literal path:
-substitute the printed path wherever `<task-desc-file>` appears (never
-reference `$TASK_DESC_FILE` across blocks).
+description from Step 2 verbatim to that path. Step 4 runs in a fresh
+shell. Substitute the printed path wherever `<task-desc-file>` appears.
+Do not reference `$TASK_DESC_FILE` across blocks.
 
 If the task description references specific files, read those files to include
 as context. If error logs or test output are mentioned, capture them.

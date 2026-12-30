@@ -1,15 +1,16 @@
 #!/usr/bin/env bats
 # Tests for hooks/scripts/session-start.sh
 bats_require_minimum_version 1.5.0
-# The hook injects the cached recall a background job saved at the previous
-# session start and starts a detached `hooks recall` refresh under a 6s
+load recall-stat
+# The hook injects the last successful cached recall and starts a detached
+# `hooks recall` refresh under a 6s
 # hooks.json watchdog. These tests cover cached recall, store-identity keying,
 # provenance warnings, and per-call timeout wrapping: a hanging ruvector binary
 # must not stop {"continue": true} from being emitted within budget.
 
 update_recall_paths() {
   local _key
-  _key=$(bash -c '. "$1"; ruvector_recall_key "$2"' _ \
+  _key=$(PATH="$MOCK_BIN:$PATH" bash -c '. "$1"; ruvector_recall_key "$2"' _ \
     "$BATS_TEST_DIRNAME/../hooks/scripts/lib/resolve.sh" \
     "$(cd "$RUVECTOR_DIR" && pwd -P)") || return 1
   RECALL_CACHE="$CLAUDE_PLUGIN_DATA/recall/${_key}.json"
@@ -193,6 +194,549 @@ exit 0'
   jq -e '.hookSpecificOutput.additionalContext | contains("replacement-store")' <<<"$output"
 }
 
+# Exercise both sides of a cold start. An old cache would inject too soon,
+# and an old refresh stamp would suppress the new cache for a minute.
+check_cold_then_warm() {
+  local label="$1"
+  update_recall_paths
+  [ ! -e "$RECALL_CACHE" ]
+  [ ! -e "$RECALL_STAMP" ]
+  make_recall_stub "$label" 0.9
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  [ -s "$RECALL_STAMP" ]
+  wait_for "$RECALL_CACHE"
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e --arg label "$label" '.hookSpecificOutput.additionalContext
+    | [split("\n")[] | select(startswith("- "))] == ["- [context] " + $label]' <<<"$output"
+}
+
+@test "GNU inode reuse, a stat format switch and a remount each start with separate recall and stamp" {
+  stub_recall_stat "$MOCK_BIN"
+  export STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456781 +0000'
+  check_cold_then_warm original
+  first_cache=$RECALL_CACHE first_stamp=$RECALL_STAMP
+  cp "$first_cache" "$BATS_TEST_TMPDIR/original"
+  cp "$first_stamp" "$BATS_TEST_TMPDIR/stamp"
+
+  STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456782 +0000'
+  check_cold_then_warm replacement
+  # Same instant as the replacement, expressed in BSD epoch seconds.
+  STAT_KIND=bsd STAT_IDENTITY='5-42-946684800.123456782'
+  check_cold_then_warm bsd
+  STAT_IDENTITY='6-42-946684800.123456782'
+  check_cold_then_warm remounted
+
+  cmp "$first_cache" "$BATS_TEST_TMPDIR/original"
+  cmp "$first_stamp" "$BATS_TEST_TMPDIR/stamp"
+  [ "$(find "$CLAUDE_PLUGIN_DATA/recall" -type f | wc -l)" -eq 8 ]
+}
+
+@test "unavailable identity skips cache and refresh with one fixed warning and keeps provenance" {
+  make_recall_stub private-memory 0.9
+  run run_hook_warm '{}'
+  jq -e '.hookSpecificOutput.additionalContext | contains("private-memory")' <<<"$output"
+  cp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/before"
+  rm "$RECALL_STAMP"
+  write_provenance hash 64
+  stub_recall_stat "$MOCK_BIN"
+  export STAT_KIND=gnu STAT_IDENTITY='5-42--'
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es 'length == 1 and (.[0] | .continue and .permission == "allow"
+    and (.systemMessage | contains("store is hash-embedded (64d)"))
+    and (has("hookSpecificOutput") | not))' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/before"
+  [ "$(find "$CLAUDE_PLUGIN_DATA/recall" -type f)" = "$RECALL_CACHE" ]
+}
+
+@test "stalled stat and noisy checksum failures have a bounded private diagnostic" {
+  stub_recall_stat "$MOCK_BIN"
+  # The portable watcher can kill the utility itself even without a
+  # process-tree lookup. A timed shell function would leave a child behind.
+  for tool in timeout gtimeout pgrep; do
+    printf '#!/bin/sh\nexit 1\n' >"$MOCK_BIN/$tool"
+    chmod +x "$MOCK_BIN/$tool"
+  done
+  export STAT_KIND=stall STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456781 +0000'
+  printf '#!/bin/sh\necho "private error: $PWD" >&2\nexit 1\n' >"$MOCK_BIN/cksum"
+  chmod +x "$MOCK_BIN/cksum"
+  make_ruvector_stub 'exit 1'
+  for STAT_KIND in stall gnu; do
+    start=$(now_ms)
+    run --separate-stderr run_hook '{}'
+    elapsed=$(( $(now_ms) - start ))
+    [ "$status" -eq 0 ]
+    [ "$elapsed" -lt 1500 ]
+    if [ "$STAT_KIND" = stall ]; then
+      [ -s "$MOCK_BIN/stat.pid" ]
+      ! kill -0 "$(cat "$MOCK_BIN/stat.pid")" 2>/dev/null || false
+    fi
+    [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+    jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+    [ ! -e "$CLAUDE_PLUGIN_DATA/recall" ]
+  done
+}
+
+@test "a slow store existence check warns once and allows without healing or refreshing" {
+  make_worktree slow-probe
+  seed_warm_recall
+  local link="$PROJECT_ROOT/wt/.ruvector" root start
+  export MOCK_BIN PROJECT_ROOT PROBE_PATH PROBE_FLAG
+  # Cover the initial directory check and both kinds of worktree probe.
+  # Stall the builtin itself, before any physical path lookup.
+  cat > "$MOCK_BIN/stall" <<'SH'
+probe() {
+  if [[ "$*" == *"$PROBE_FLAG $PROBE_PATH"* ]]; then
+    echo hit >> "$MOCK_BIN/probes"
+    exec sleep 3
+  fi
+}
+function [ { probe "$@"; builtin [ "$@"; }
+test() { probe "$@"; builtin test "$@"; }
+SH
+  for kind in direct missing linked; do
+    root=$PROJECT_ROOT
+    PROBE_FLAG=-d PROBE_PATH=$RUVECTOR_DIR
+    if [ "$kind" != direct ]; then root="$PROJECT_ROOT/wt"; fi
+    if [ "$kind" = linked ]; then
+      ln -s "$RUVECTOR_DIR" "$link"
+      PROBE_FLAG=-e PROBE_PATH=$link
+    fi
+    : > "$MOCK_BIN/probes"
+    start=$(now_ms)
+    BASH_ENV="$MOCK_BIN/stall" run --separate-stderr run_hook '{}' "$root"
+    [ "$status" -eq 0 ]
+    [ "$(( $(now_ms) - start ))" -lt 1500 ]
+    [ "$(cat "$MOCK_BIN/probes")" = hit ]
+    [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+    jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+    if [ "$kind" = linked ]; then
+      [ "$(readlink "$link")" = "$RUVECTOR_DIR" ]
+    else
+      [ ! -e "$link" ] && [ ! -L "$link" ]
+    fi
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    [ "$(cat "$RECALL_STAMP")" = stale ]
+  done
+}
+
+@test "a stalled initial store lookup stops before accessing the project or store again" {
+  seed_warm_recall
+  export PROJECT_ROOT MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-initial" TMPDIR="$PROJECT_ROOT"
+  cat > "$BASH_ENV" <<'SH'
+# A project-local scratch directory would stall before the timer starts.
+mktemp() {
+  if [[ "$*" == *"$PROJECT_ROOT/rvwatch."* ]]; then
+    echo scratch >> "$MOCK_BIN/initial"
+    sleep 2
+  fi
+  command mktemp "$@"
+}
+cd() {
+  if [ "$*" = "-- $PROJECT_ROOT/.ruvector" ]; then
+    echo checking >> "$MOCK_BIN/initial"
+    exec sleep 3
+  fi
+  if [[ -e "$MOCK_BIN/initial" && "$*" == "$PROJECT_ROOT" ]]; then
+    echo root >> "$MOCK_BIN/initial"
+  fi
+  builtin cd "$@"
+}
+# A second check of the stalled mount could block the allow response.
+function [ {
+  if [[ "$*" == *"$PROJECT_ROOT/.ruvector/intelligence.json"* ]]; then
+    echo provenance >> "$MOCK_BIN/initial"
+  fi
+  builtin [ "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  diff -u <(printf 'checking\n') "$MOCK_BIN/initial"
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
+@test "a stalled main-worktree lookup stops before checking provenance through the link" {
+  make_worktree slow-main
+  ln -s "$RUVECTOR_DIR" "$PROJECT_ROOT/wt/.ruvector"
+  seed_warm_recall
+  export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-main"
+  cat > "$BASH_ENV" <<'SH'
+git() {
+  if [[ "$*" == *" worktree list --porcelain" ]]; then
+    echo lookup >> "$MOCK_BIN/access"
+    exec sleep 3
+  fi
+  command git "$@"
+}
+function [ {
+  if [[ "$*" == *".ruvector/intelligence.json"* ]]; then
+    echo provenance >> "$MOCK_BIN/access"
+  fi
+  builtin [ "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  diff -u <(printf 'lookup\n') "$MOCK_BIN/access"
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
+@test "a stalled physical recall path check returns the warning and allows the session" {
+  seed_warm_recall
+  export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-path"
+  cat > "$BASH_ENV" <<'SH'
+cd() {
+  if [ "$*" = "-P -- .ruvector" ]; then
+    echo checking > "$MOCK_BIN/checking"
+    exec sleep 4
+  fi
+  builtin cd "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ -s "$MOCK_BIN/checking" ]
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
+# Keep a copy of the output pipe open in the detached worker. EOF then
+# signals that even a discarded refresh has finished, without a sleep.
+run_hook_and_wait_for_refresh() {
+  set -o pipefail
+  run_hook "$@" 9>&1 | cat
+}
+
+seed_warm_recall() {
+  mkdir -p "$CLAUDE_PLUGIN_DATA/recall"
+  recall_json original 0.9 > "$RECALL_CACHE"
+  cp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  echo stale > "$RECALL_STAMP"
+  touch -t 202001010000 "$RECALL_STAMP"
+}
+
+@test "a failed identity lookup after successful recall leaves the old cache and new launch stamp" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP
+  recall_json replacement 0.9 > "$MOCK_BIN/recall.json"
+  printf '#!/bin/sh\ntouch "$MOCK_BIN/checked"\nexit 1\n' > "$MOCK_BIN/fail"
+  chmod +x "$MOCK_BIN/fail"
+  make_ruvector_stub 'set -e
+    cp "$RECALL_STAMP" "$MOCK_BIN/at-launch"
+    cat "$MOCK_BIN/recall.json"
+    mv "$MOCK_BIN/fail" "$MOCK_BIN/cksum"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+  [ -e "$MOCK_BIN/checked" ]
+  grep -Eq '^[0-9]+$' "$MOCK_BIN/at-launch"
+  cmp "$MOCK_BIN/at-launch" "$RECALL_STAMP"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+
+  # A quiet retry is possible once the launch stamp ages out.
+  rm "$MOCK_BIN/cksum"
+  make_recall_stub retried 0.9
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  touch -t 202001010000 "$RECALL_STAMP"
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  jq -e '.results[0].content == "retried"' "$RECALL_CACHE"
+}
+
+@test "a different identity after the initial lookup stops the worker before recall" {
+  stub_recall_stat "$MOCK_BIN"
+  export MOCK_BIN STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456781 +0000'
+  update_recall_paths
+  seed_warm_recall
+  # Leave the launcher's key intact, then replace only the birth time.
+  mv "$MOCK_BIN/stat" "$MOCK_BIN/real-probe"
+  cat > "$MOCK_BIN/stat" <<'SH'
+#!/bin/sh
+if [ "$1 $2" = '-c %d-%i-%w' ]; then
+  if [ -e "$MOCK_BIN/first" ]; then
+    STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456782 +0000'
+    touch "$MOCK_BIN/second"
+  fi
+  touch "$MOCK_BIN/first"
+fi
+exec "$MOCK_BIN/real-probe" "$@"
+SH
+  chmod +x "$MOCK_BIN/stat"
+  make_ruvector_stub 'touch "$MOCK_BIN/started"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+  [ -e "$MOCK_BIN/second" ]
+  [ ! -e "$MOCK_BIN/started" ]
+  grep -Eq '^[0-9]+$' "$RECALL_STAMP"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "a store still swapped at the worker check keeps the original cache" {
+  make_worktree refresh-swap
+  seed_warm_recall
+  make_ruvector_stub 'set -e
+    mv .ruvector prior-store
+    mkdir .ruvector
+    echo replacement > .ruvector/memory
+    printf '\''{"results":[{"content":"%s","score":0.9}]}\n'\'' "$(cat .ruvector/memory)"'
+
+  # Replacing the worktree link leaves the old physical store in place.
+  # Replacing the main store keeps the path but changes its identity.
+  for project in "$PROJECT_ROOT/wt" "$PROJECT_ROOT"; do
+    rm -f "$RECALL_STAMP"
+    run --separate-stderr run_hook_and_wait_for_refresh '{}' "$project"
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+    [ "$(cat "$project/.ruvector/memory")" = replacement ]
+    [ -s "$RECALL_STAMP" ]
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  done
+}
+
+@test "ordinary atomic writes inside the store or beside it still allow a refresh" {
+  make_worktree refresh-writes
+  export MOCK_BIN PROJECT_ROOT WRITE_DIR
+  make_ruvector_stub 'set -e
+    echo updated > "$WRITE_DIR/new-entry"
+    mv "$WRITE_DIR/new-entry" "$WRITE_DIR/current"
+    cat "$MOCK_BIN/recall.json"'
+  for project in "$PROJECT_ROOT" "$PROJECT_ROOT/wt"; do
+    for WRITE_DIR in "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT"; do
+      seed_warm_recall
+      recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+      run --separate-stderr run_hook_and_wait_for_refresh '{}' "$project"
+      [ "$status" -eq 0 ]
+      [ -z "$stderr" ]
+      jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+      [ "$(cat "$WRITE_DIR/current")" = updated ]
+      jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
+    done
+  done
+}
+
+@test "a checkout-root TMPDIR does not invalidate a refresh during a store write" {
+  export MOCK_BIN PROJECT_ROOT TMPDIR="$PROJECT_ROOT"
+  make_ruvector_stub 'set -e
+    [ "$TMPDIR" = "$PROJECT_ROOT" ]
+    echo updated > .ruvector/new-entry
+    mv .ruvector/new-entry .ruvector/current
+    cat "$MOCK_BIN/recall.json"'
+  seed_warm_recall
+  recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(cat "$PROJECT_ROOT/.ruvector/current")" = updated ]
+  jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
+}
+
+@test "a portable cleanup watcher overlapping a store write leaves checkout timestamps alone" {
+  export MOCK_BIN PROJECT_ROOT TMPDIR="$PROJECT_ROOT" RUVECTOR_RECALL_REFRESH_SECS=3
+  mkdir "$RUVECTOR_DIR/coedit-sessions"
+  for cmd in timeout gtimeout; do
+    printf '#!/bin/sh\nexit 1\n' > "$MOCK_BIN/$cmd"
+    chmod +x "$MOCK_BIN/$cmd"
+  done
+  # Hold the first session listing until recall writes to the store.
+  # Its watcher is then removed before the next listing releases recall.
+  cat > "$MOCK_BIN/find" <<'SH'
+#!/bin/sh
+if [ -e "$MOCK_BIN/listing" ]; then
+  : > "$MOCK_BIN/overlap"
+else
+  : > "$MOCK_BIN/listing"
+  for i in $(seq 1 100); do [ -e "$MOCK_BIN/wrote" ] && exit 0; sleep 0.02; done
+  exit 1
+fi
+SH
+  chmod +x "$MOCK_BIN/find"
+  make_ruvector_stub 'set -e
+    [ "$TMPDIR" = "$PROJECT_ROOT" ]
+    echo written > .ruvector/new-entry
+    : > "$MOCK_BIN/wrote"
+    for i in $(seq 1 100); do [ -e "$MOCK_BIN/overlap" ] && break; sleep 0.02; done
+    [ -e "$MOCK_BIN/overlap" ]
+    cat "$MOCK_BIN/recall.json"'
+  seed_warm_recall
+  recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -e "$MOCK_BIN/overlap" ]
+  [ "$(cat "$RUVECTOR_DIR/new-entry")" = written ]
+  jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
+}
+
+@test "an intermediate alias cannot redirect a linked worktree refresh" {
+  make_worktree alias-swap
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir "$MOCK_BIN/other"
+  echo other > "$MOCK_BIN/other/memory"
+  ln -s "$PROJECT_ROOT/.ruvector" "$MOCK_BIN/alias"
+  ln -s "$MOCK_BIN/alias" "$PROJECT_ROOT/wt/.ruvector"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    ln -sfn "$MOCK_BIN/other" "$MOCK_BIN/alias"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    ln -sfn "$PROJECT_ROOT/.ruvector" "$MOCK_BIN/alias"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ ! -e "$MOCK_BIN/observed" ]
+  # An unsupported link must not hold back the main checkout's refresh.
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+
+  # The same read-only path cannot remove an invalid stamp either.
+  mv "$RECALL_STAMP" "$MOCK_BIN/target"
+  ln -s "$MOCK_BIN/target" "$RECALL_STAMP"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$RECALL_STAMP")" = "$MOCK_BIN/target" ]
+  [ "$(cat "$MOCK_BIN/target")" = stale ]
+  [ ! -e "$MOCK_BIN/observed" ]
+}
+
+@test "moving an ancestor of the linked store away and back keeps the original cache" {
+  local outer="$BATS_TEST_TMPDIR/outer" linked="$BATS_TEST_TMPDIR/external"
+  mkdir -p "$outer/group/nested"
+  mv "$PROJECT_ROOT" "$outer/group/nested/main"
+  PROJECT_ROOT="$outer/group/nested/main"
+  RUVECTOR_DIR="$PROJECT_ROOT/.ruvector"
+  update_recall_paths
+  make_worktree move-ancestor
+  git -C "$PROJECT_ROOT" worktree move "$PROJECT_ROOT/wt" "$linked"
+  seed_warm_recall
+  export MOCK_BIN
+  export OUTER="$outer"
+  mkdir -p "$outer/other/group/nested/main/.ruvector"
+  echo other > "$outer/other/group/nested/main/.ruvector/memory"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$OUTER/group" "$OUTER/saved"
+    mv "$OUTER/other/group" "$OUTER/group"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    mv "$OUTER/group" "$OUTER/other/group"
+    mv "$OUTER/saved" "$OUTER/group"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$linked"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$linked/.ruvector" ]
+  [ "$(cat "$MOCK_BIN/observed")" = other ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "moving the main checkout away and back during linked recall keeps the original cache" {
+  make_worktree move-main
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir -p "$MOCK_BIN/other/.ruvector"
+  echo other > "$MOCK_BIN/other/.ruvector/memory"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$PROJECT_ROOT" "$MOCK_BIN/saved"
+    mv "$MOCK_BIN/other" "$PROJECT_ROOT"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    mv "$PROJECT_ROOT" "$MOCK_BIN/other"
+    mv "$MOCK_BIN/saved" "$PROJECT_ROOT"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$PROJECT_ROOT/wt/.ruvector" ]
+  [ "$(cat "$MOCK_BIN/observed")" = other ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "a temporary swap of the physical target behind an unchanged worktree link discards the refresh" {
+  make_worktree swap-main
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir "$PROJECT_ROOT/replacement"
+  echo replacement > "$PROJECT_ROOT/replacement/memory"
+  recall_json replacement 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT/previous"
+    mv "$PROJECT_ROOT/replacement" "$PROJECT_ROOT/.ruvector"
+    cat .ruvector/memory > observed
+    mv "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT/replacement"
+    mv "$PROJECT_ROOT/previous" "$PROJECT_ROOT/.ruvector"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$PROJECT_ROOT/wt/.ruvector" ]
+  [ "$(cat "$PROJECT_ROOT/wt/observed")" = replacement ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
+@test "a detected rename and restore of the directory or worktree link discards the refresh" {
+  make_worktree refresh-restore
+  seed_warm_recall
+  export MOCK_BIN
+  mkdir "$PROJECT_ROOT/replacement"
+  echo replacement > "$PROJECT_ROOT/replacement/memory"
+  recall_json replacement 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv .ruvector previous
+    if [ -L previous ]; then
+      ln -s ../replacement .ruvector
+    else
+      mv replacement .ruvector
+    fi
+    cat .ruvector/memory > observed
+    mv .ruvector temporary
+    mv previous .ruvector
+    cat "$MOCK_BIN/recall.json"'
+  for project in "$PROJECT_ROOT/wt" "$PROJECT_ROOT"; do
+    rm -f "$RECALL_STAMP"
+    run --separate-stderr run_hook_and_wait_for_refresh '{}' "$project"
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+    [ "$(cat "$project/observed")" = replacement ]
+    [ -d "$project/.ruvector" ]
+    [ ! -e "$project/.ruvector/memory" ]
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  done
+}
+
 @test "results under the minimum score are dropped; none passing injects nothing" {
   make_recall_stub keep-me 0.42 drop-me 0.2
   run run_hook_warm '{"cwd":""}'
@@ -325,8 +869,9 @@ exit 0'
 @test "exits silently when .ruvector does not exist" {
   rm -rf "$RUVECTOR_DIR"
   make_ruvector_stub 'exit 0'
-  run run_hook '{"cwd":""}'
+  run --separate-stderr run_hook '{"cwd":""}'
   [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
   echo "$output" | jq -e '.continue == true and .permission == "allow"' > /dev/null
 }
 
@@ -1098,8 +1643,10 @@ END"
     || touch -t "$(date -v-10d +%Y%m%d%H%M 2>/dev/null)" "$victim/coedit-sessions/old-file"
   rm -rf "$RUVECTOR_DIR"
   ln -s "$victim" "$RUVECTOR_DIR"
-  run run_hook '{"cwd":""}'
+  run --separate-stderr run_hook '{"cwd":""}'
   [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ ! -e "$CLAUDE_PLUGIN_DATA/recall" ]
   [ -e "$victim/coedit-sessions/old-file" ]
 }
 

@@ -137,8 +137,8 @@ fails for another reason, report the failure and stop.
 
 ## Workflow States
 
-Do NOT hardcode status names. Always fetch valid statuses from
-`list_issue_statuses` for the target team. Common patterns:
+Fetch the target team’s valid statuses with `list_issue_statuses` each
+time. Do not hardcode the example names below.
 
 | Typical State | Meaning                       |
 | ------------- | ----------------------------- |

@@ -80,8 +80,8 @@ For each resolved issue ID:
    - **In Progress (assigned to someone else):** Warn "Issue is in progress and
      assigned to [name]" — confirm or abort.
 
-If validation fails for any issue, stop with an error. Do NOT proceed with
-unverified issues.
+If any issue fails validation, report the error and stop the entire batch
+before continuing to Step 3.
 
 ### Step 3: Display Issue Context
 

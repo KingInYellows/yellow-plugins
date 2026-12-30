@@ -23,7 +23,7 @@ repository that allow you to:
 
 ## Critical Rule
 
-**ALWAYS use the manager script. NEVER use raw `git worktree add` directly.**
+Use the manager script for every worktree. Do not call `git worktree add` directly.
 
 The manager script provides:
 

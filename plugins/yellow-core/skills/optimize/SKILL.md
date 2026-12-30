@@ -96,7 +96,7 @@ Path B by checking whether `<optimization_input>` ends with `.yaml` or
 `.yml`. If it does, treat as Path A. If the file does not exist (read
 fails), surface "[optimize] File not found: <path> — re-invoke without a
 .yaml extension to describe the goal interactively, or fix the path." and
-stop. Do NOT infer or fabricate spec fields on read failure.
+stop. Do not infer or fabricate spec fields on read failure.
 
 Otherwise (Path B), ask three short questions via `AskUserQuestion` to
 scaffold a minimal spec:
@@ -174,7 +174,7 @@ failure, drop the candidate from the run.
 **Minimum-survivors guard:** if fewer than 2 candidates survived after
 retries, abort with "[optimize] Insufficient candidates for ranking — only
 N produced valid output. Re-invoke with a sharper
-`candidate_generation_prompt` or higher `parallel_count`." Do NOT proceed
+`candidate_generation_prompt` or higher `parallel_count`." Do not proceed
 to Phase 3 with a single candidate; ranking-of-one is meaningless and
 silently triggers `/flow:compound` drafts on noise.
 
@@ -302,7 +302,7 @@ judge YAML, style-bias rate > 50%, inter-run variance > 2 points, or a
 failed `/flow:compound` hand-off — Read `references/failure-modes.md`
 and follow the recovery action written there for that exact failure.
 Do not improvise recovery: several failure modes have deliberate
-non-obvious handling (e.g., NEVER infer missing spec fields on validation
+non-obvious handling (e.g., never infer missing spec fields on validation
 failure; warn-but-still-rank on style bias).
 
 ## Notes

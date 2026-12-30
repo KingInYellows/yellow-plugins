@@ -48,7 +48,7 @@ reference implementation, and the anti-patterns to avoid.
   the MCP validates credentials at startup so visibility implies a working
   credential — see "Skipped probe" below).
 - **PRESENT (untested)** — Refinement of the skipped-probe HEALTHY case
-  for MCPs that do NOT validate credentials at startup (exa, tavily): the
+  for MCPs that do not validate credentials at startup (exa, tavily): the
   credential is stored and the MCP loaded, but neither the API probe nor
   MCP startup has validated it. Use this label only in the
   per-skipped-probe row of the table; aggregate state for the user-facing

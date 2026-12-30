@@ -281,6 +281,21 @@ pipeline.
 - `worktree-inventory` — read-only list of Git worktrees with branch, detached,
   lock and prune status; one of the four Codex-exposed skills
 
+## Manual submit check
+
+`lib/flow-work-submit-check.js` is a standalone [operator tool](../README.md#checking-a-submit-message-by-hand)
+for a proposed message or an existing commit. It compares the current
+branch, approved tip and explicit Linear decision without invoking a
+provider. See `tests/integration/flow-work-submit-check.test.ts` for the
+Git checks and `tests/integration/flow-work-submit-message.test.ts` for
+the argument and message rules. The internal `flow-work-submit-markdown.js`
+checks block boundaries and the visibility of the approved line. Its
+regressions are in `tests/integration/flow-work-submit-markdown.test.ts`.
+
+The count under Shared Libraries covers the entry points listed there.
+It excludes this standalone check and any internal modules those entry
+points import.
+
 ## Shared Libraries
 
 `lib/` also carries eleven Node modules and four Python scripts, invoked rather
@@ -334,12 +349,16 @@ than sourced:
   ends as `manual`. Tests: `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
-  commit trailer is on the branch since trunk (Phase 2 step 0 ticks them);
-  `stack-item` checks an unticked stack item's pull request with `gh` against
-  the repository, head, stack base and local tip (Phase 1 step 4a). A merged PR
-  whose branch was deleted is `SUBMITTED` with `branchDeleted: true` only when
-  the PR head is in this checkout's HEAD reflog. It never runs `gt`, and an
-  unreadable answer is `UNAVAILABLE` / `ERROR`, never "no evidence". Verified by
+  trailer is on the branch since trunk. For a separator that splits the key,
+  it normalizes legacy step delimiters in memory before Git parses the
+  complete block. Local Graphite metadata can
+  rule out the inferred base. The reader never runs `gt`.
+  `stack-item` checks up to 20 PRs on the host resolved by `gh repo view`.
+  It compares the repository, head, stack base and local tip. A deleted
+  branch needs a merge into the supplied `--trunk` and the PR head in this
+  checkout's HEAD reflog before it can return `SUBMITTED` with
+  `branchDeleted: true`. A changed branch yields `MISMATCH`. An unreadable
+  reflog or incomplete listing yields `UNAVAILABLE`. Verified by
   `tests/integration/flow-work-resume.test.ts`
 - `run-github-stack-runtime.js` — how commands call github-workflow's
   `lib/github-stack-runtime.js`:
@@ -381,9 +400,13 @@ than sourced:
   before reversing one
   (`tests/codex-target-state.bats`)
 - `flow-work-review-notes.js` — `preview` builds a PR body with the review notes
-  of `/flow:work` (or without them, `--clear`) and prints the diff; `publish`
-  makes that edit with `gh pr edit`. It replaces only text between its own
-  markers (`tests/integration/flow-work-review-notes.test.ts`)
+  of `/flow:work` (or without them, `--clear`) and prints the diff. It refuses
+  unmarked notes alone and warns if an unmarked section will remain alongside
+  a managed block. `publish` rechecks the open PR's ID, URL, fork status,
+  branch, tip and body and passes the verified URL to `gh pr edit`.
+  `flow-work-review-markdown.js` locates paired markers and unmarked headings
+  in the original text
+  (`tests/integration/flow-work-review-notes.test.ts`).
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.

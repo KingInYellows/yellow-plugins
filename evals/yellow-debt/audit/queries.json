@@ -80,6 +80,11 @@
       "q": "Apply the approved remediation for debt ticket 034 and show me the diff.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Inspect src/router.ts for hard-to-follow control flow and report here. Don't write reports or todos.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }

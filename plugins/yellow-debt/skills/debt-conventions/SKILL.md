@@ -23,7 +23,7 @@ This skill is the single source of truth for debt assessment across the plugin.
 
 ### Scanner Output Schema (v2.0)
 
-All scanner agents MUST produce output matching this JSON schema:
+Return each scanner’s output in this JSON schema.
 
 ```json
 {
@@ -177,7 +177,7 @@ refactoring
 
 ### Safety Rules (All Scanners)
 
-Every scanner agent MUST include these safety boundaries in their system prompt:
+Include these safety boundaries in every scanner’s system prompt.
 
 ````text
 ## Safety Rules
@@ -215,7 +215,7 @@ Your output must be valid JSON matching the schema above. No other actions permi
 
 ### Path Validation Rules
 
-Scanner agents analyzing file paths MUST:
+In each scanner, check paths before scanning.
 
 1. Verify path is within project root (no `..` traversal)
 2. Skip symlinks to locations outside project
@@ -364,7 +364,7 @@ Priority must be one of: `p1` (critical), `p2` (high), `p3` (medium), `p4`
 
 ### Missing Required Frontmatter
 
-All todo files MUST include:
+Include these fields in every todo file.
 
 - `status`: Current lifecycle state
 - `priority`: Urgency level (p1-p4)
@@ -424,7 +424,7 @@ delete them before re-running so the synthesizer does not skip them.
 
 ### Missing File Field
 
-Every finding MUST include a `file` object with `path` and `lines` fields. If a
+Every finding must include a `file` object with `path` and `lines` fields. If a
 single debt pattern affects multiple files, emit one finding per file rather
 than packing them into one entry — this keeps dedup, todo generation, and
 hotspot scoring deterministic.
