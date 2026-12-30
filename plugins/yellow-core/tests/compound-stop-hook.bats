@@ -78,6 +78,15 @@ _dialogue() {
 
 # --- stop_hook_active guard ---
 
+@test "stop hook reports a missing node instead of silently staging nothing" {
+  shim=$(mktemp -d "$PROJECT_DIR/bin.XXXXXX")
+  for tool in bash cat dirname jq; do ln -s "$(command -v "$tool")" "$shim/$tool"; done
+  run --separate-stderr env PATH="$shim" bash "$STOP_HOOK" <<<"$(_hook_stdin)"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"continue": true}' ]
+  [[ "$stderr" == *"node not installed"* ]]
+}
+
 @test "stop hook exits when stop_hook_active is true" {
   STAGING=$(_expected_staging_dir)
   reentrant=$(jq -nc \

@@ -18,6 +18,8 @@ skills from Claude command wrappers. See
 ## Prerequisites
 
 - Git
+- `jq` and Node.js on the hook `PATH`, for the Stop hook that stages session
+  learnings. Without either one the hook prints a warning and stages nothing.
 - Stack provider: GitHub-native stacks (`github-workflow`) are recommended. Graphite (`gt`) stays supported for stacks already submitted with it. This repository plans to finish moving off Graphite by 2026-12-28; see [the migration guide](../../docs/stacked-prs-native-migration.md)
 - For the GitHub stacked-PR provider: an authenticated `gh`, the official `github/gh-stack` extension at 0.3.0 or newer, and git 2.36 or newer. `/stack:status` and `/setup:all` report an older gh-stack or git as not ready, and a gh-stack with no version or a git whose version cannot be read as unknown.
 - github-workflow plugin (optional): under `READY_GITHUB`, stack operations run its `lib/github-stack-runtime.js` through this plugin's `lib/run-github-stack-runtime.js`, which finds it in a source checkout or the active installed version (the newest cached one when that is unknown). Without it they report `RUNTIME_NOT_FOUND` and tell you to install it or run `/stack:select`.

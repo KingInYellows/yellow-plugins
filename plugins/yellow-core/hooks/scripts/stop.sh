@@ -35,6 +35,13 @@ if ! command -v jq >/dev/null 2>&1; then
   json_exit "jq not installed; cannot capture transcript"
 fi
 
+# --- Node dependency ---
+# The capture publishes with node. The detached child discards its output, so
+# report a missing node here.
+if ! command -v node >/dev/null 2>&1; then
+  json_exit "node not installed; cannot capture transcript"
+fi
+
 # --- Parse stdin ---
 INPUT=$(cat)
 if [ -z "$INPUT" ]; then
