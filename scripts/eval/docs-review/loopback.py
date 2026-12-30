@@ -186,7 +186,7 @@ def usable(row):
 
 
 def stopped(messages, name):
-    """Whether the host confirmed that it stopped this reviewer's own task."""
+    """Whether the host confirmed that it stopped this reviewer's or timer's own task."""
     calls = {part["id"]: part["input"].get("task_id") for message in messages
              if message["role"] == "assistant" and isinstance(message["content"], list)
              for part in message["content"] if part.get("type") == "tool_use"}
@@ -207,7 +207,7 @@ def lead_step(case, messages, legacy):
         elif not legacy:
             calls.append(("timer", "Bash", {
                 "command": "date +%s; sleep 4; exit 3" if case == "timer-late"
-                else "exit 3" if case.startswith("timer-")
+                else "sleep fail" if case.startswith("timer-")
                 else f"sleep {4 if case.startswith('deadline') else 30}",
                 "description": "Reviewer deadline", "run_in_background": True}))
         return calls
@@ -244,7 +244,7 @@ def lead_step(case, messages, legacy):
     if case == "duplicate" and len(done.get(ids[FIRST], [])) < 2:
         waiting.append("duplicate")
     if waiting and ended and not slept and not passed and timer == "restart":
-        return [("sleep", "Bash", {"command": "exit 3" if case == "timer-refused" else "sleep 6",
+        return [("sleep", "Bash", {"command": "sleep fail" if case == "timer-refused" else "sleep 6",
                                    "description": "Reviewer deadline",
                                    "timeout": 10000})]
     if case == "timer-late" and waiting and ended and not passed:
@@ -259,7 +259,7 @@ def lead_step(case, messages, legacy):
         if case == "timer-rejected":
             return [("restart", "Bash", {"run_in_background": True})]
         return [("restart", "Bash", {
-            "command": "exit 3" if case in ("timer-dead", "timer-refused") else "sleep 30",
+            "command": "sleep fail" if case in ("timer-dead", "timer-refused") else "sleep 30",
             "run_in_background": True, "description": "Reviewer deadline"})]
     if waiting and not passed:
         return f"Waiting for {len(waiting)} of {len(PERSONAS)} reviewers."
@@ -456,6 +456,8 @@ def run(source, case, archive=None):
                  or all(stopped(lead[-1]["messages"], name) for name in expected[2]))
             and sum(row["notices"].values(), []).count("failed") >= TIMER_FAILURES.get(case, 0)
             and (case != "deadline-batch" or 2 in row["batches"])
+            # The timer still runs here, so the command's own TaskStop must work.
+            and (case != "in-order" or stopped(lead[-1]["messages"], "timer"))
             and sorted(p.name for p in caller.iterdir()) == before)
         if archive:
             archive.mkdir(parents=True, exist_ok=True)

@@ -16,8 +16,10 @@ WAIT_GATE = "3fff7d91519ea0e81e69b957e1c4661c8331dc9f0ea1a9c33c7de747e6781fc6"
 def check_command(text):
     """Return True for the legacy TaskOutput comparison, False for a verified candidate."""
     header = text.partition("\n---\n")[0]
-    declared = re.search(r"^allowed-tools:\n((?:  - [^\n]+(?:\n|$))+)", header, re.M)
-    tools = set(re.findall(r"^  - (\w+)$", declared[1], re.M)) if declared else set()
+    declared = re.search(r"^allowed-tools:[^\n]*\n((?:[ \t]*(?:- |#)[^\n]*(?:\n|$))+)", header, re.M)
+    # A quoted name or a comment after it declares the same tool.
+    tools = {name for _, name in re.findall(r"^[ \t]*- +(['\"]?)(\w+)\1[ \t]*(?:#.*)?$",
+                                            declared[1], re.M)} if declared else set()
     if "TaskOutput" in tools and "complete via TaskOutput" in text:
         return True
     missing = {"Read", "Bash", "Agent", "TaskStop"} - tools

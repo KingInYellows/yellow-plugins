@@ -16,7 +16,9 @@ through the end of Step 5. If the command changes there, compare it with
 `lead_step` and its cases before updating `WAIT_GATE` in `review_host.py`. The
 host run below relies on the command's own tool permissions, including turns
 resumed by notifications. Only the duplicate and late-notice fixtures grant an
-extra tool, `SendMessage`. CLI diagnostics go to stderr.
+extra tool, `SendMessage`. In a resumed turn the host asks for approval of a
+Bash command it does not already treat as safe, so the failing timers there run
+`sleep fail`. CLI diagnostics go to stderr.
 
 ```sh
 python3 scripts/eval/docs-review/loopback.py --archive "$run_dir"
@@ -54,9 +56,11 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 
 Every case also requires one report at most and no new file in the project. A
 missing reviewer that still ran must have a stop the host confirmed, and
-`timer-late` must not end before its original deadline either. A build that
-still declares and waits on `TaskOutput` runs as the legacy flow and is expected
-to fail, because the host has no such tool.
+`timer-late` must not end before its original deadline either. `in-order` must
+stop its running timer, which shows that the command's own `TaskStop` permission
+works on a turn resumed by a notification. A build that still declares and waits
+on `TaskOutput` runs as the legacy flow and is expected to fail, because the
+host has no such tool.
 
 ## Limits
 

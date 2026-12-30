@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from loopback import PLUGIN, check_command, drive
+from loopback import PLUGIN, check_command, drive, stopped
 
 
 class ReviewHostTest(unittest.TestCase):
@@ -22,6 +22,28 @@ class ReviewHostTest(unittest.TestCase):
             changed = self.source.replace(f"  - {tool}\n", "")
             with self.subTest(tool=tool), self.assertRaisesRegex(ValueError, tool):
                 check_command(changed)
+
+    def test_equivalent_yaml_declares_the_same_tools(self):
+        for form in ('  - "TaskStop"', "  - 'TaskStop'", "  - TaskStop  # stops the timer",
+                     "  # stops the timer\n  - TaskStop"):
+            with self.subTest(form=form):
+                self.assertFalse(check_command(self.source.replace("  - TaskStop", form, 1)))
+        with self.assertRaisesRegex(ValueError, "TaskStop"):
+            check_command(self.source.replace("  - TaskStop", "  # - TaskStop", 1))
+
+    def test_a_denied_stop_does_not_count(self):
+        def messages(**stop):
+            return [
+                {"role": "user", "content": [{"type": "tool_result", "content": "with ID: t1",
+                                              "tool_use_id": "toolu_lead_timer"}]},
+                {"role": "assistant", "content": [{"type": "tool_use", "name": "TaskStop",
+                                                   "id": "toolu_lead_stop_timer",
+                                                   "input": {"task_id": "t1"}}]},
+                {"role": "user", "content": [{"type": "tool_result", "content": "Stopped t1",
+                                              "tool_use_id": "toolu_lead_stop_timer", **stop}]}]
+        self.assertTrue(stopped(messages(), "timer"))
+        self.assertFalse(stopped(messages(is_error=True), "timer"))
+        self.assertFalse(stopped(messages()[:1], "timer"))
 
     @patch("review_host.subprocess.Popen")
     def test_session_grants_cover_only_synthetic_messages(self, popen):
