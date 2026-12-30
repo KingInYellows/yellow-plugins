@@ -102,8 +102,9 @@ your confirmation), so a missed closing word is caught on the next sync.
 - A manual `/linear:sync` can post a PR link **before** asking about a status
   change. Declining that change leaves the comment in place. For a read-only
   check, view the issue and PR directly. Check existing comments before
-  retrying. With `--after-submit`, which `/flow:work` passes, a move to In
-  Progress or In Review applies without asking. Done always asks.
+  retrying. With `--after-submit`, which `/flow:work` passes, and a PR on the
+  current branch, a move to In Progress or In Review applies without asking.
+  Without a PR, sync still asks. Done always asks.
 - `/linear:work` checks standard status names before it fetches the team's
   workflow. A renamed completed or review state may receive no warning, and
   choosing a planning option can then move the issue back to In Progress. Check
