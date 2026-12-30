@@ -100,7 +100,8 @@ with `gh api 'repos/{owner}/{repo}/releases/tags/vX.Y.Z'`. Only exit 2 from
 other lookup errors or a Release without a tag.
 
 - **Tag and Release exist.** Verify the assets in Section 5.4. A complete
-  release needs no rerun. For a partial upload, inspect the publishing run.
+  release needs no rerun. For a partial upload, see "The Release has only some
+  of its files" below.
 - **Tag exists without a Release.** Find the run that pushed the tag, even if
   that was a later push. If only its build failed for an external reason,
   correct that cause and use `gh run rerun <publishing-run-id> --failed`.
@@ -131,6 +132,35 @@ release checklist.
   rebuilds the tagged commit with the same fault. Merge a fix with a changeset,
   then merge the new "chore: version packages" PR. This releases a new catalog
   version.
+
+**The Release has only some of its files.** An upload that fails partway leaves
+a published Release with files missing.
+
+1. Find the run that published it, and confirm that the remote tag points at
+   that run's commit. `git ls-remote origin 'refs/tags/vX.Y.Z*'` shows the
+   commit of an annotated tag on the `^{}` line. If the two differ, stop and
+   reconcile them with the maintainer. Never move the tag.
+2. If the run can still be rerun, use `gh run rerun <run-id> --failed`. It
+   rebuilds the tagged commit and uploads the files again. Then go to step 4.
+3. Otherwise a maintainer must replace the whole Release. Do not upload only the
+   missing files: they come from another build, so the published checksums would
+   not cover them. Deleting a Release cannot be undone, so first make sure that
+   the recovery can run:
+   - Do the steps of Section 5.2 of the release checklist up to and including
+     the one that verifies the tag. They check for active runs, the
+     `production` environment, the repository and the tag. If any of them
+     stops, keep the Release and settle that first.
+   - In the same shell, save the details with
+     `gh release view vX.Y.Z --repo "$REPO" --json name,body,isPrerelease,assets > release-vX.Y.Z.json`
+     and check that the file has them.
+
+   Then run `gh release delete vX.Y.Z --repo "$REPO"` without `--cleanup-tag`,
+   which keeps the tag, and do the rest of Section 5.2. It reuses the tag,
+   rebuilds that commit and publishes a new Release with all four files. If the
+   notes had been edited by hand, put them back with
+   `gh release edit vX.Y.Z --repo "$REPO" --notes-file <file>`.
+4. Verify all four files and their checksums with Section 5.4 of the checklist.
+   Until that passes, treat the Release as incomplete.
 
 **The release notes are thin.** Check that the root `CHANGELOG.md` has a
 `## [X.Y.Z] - YYYY-MM-DD` heading for the version. Correct a published release

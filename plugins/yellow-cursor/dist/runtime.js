@@ -203,15 +203,31 @@ async function readHealthyIndex(stateFilePath) {
     (0, state_js_1.throwIfQuarantined)(result);
     return result.index;
 }
-async function touchLocalRecordForAgent(deps, agentId, status) {
-    const index = await readHealthyIndex(deps.stateFilePath);
-    const existing = (0, state_js_1.findByAgentId)(index, agentId);
-    if (!existing)
+/**
+ * Record a cancel (which names its run) or an archive. An unresolved launch
+ * keeps its key and evidence unless the cancelled run is its own. A status that
+ * Cursor does not report changes nothing: writing `unknown` would make a settled
+ * record look like an unresolved launch.
+ */
+async function touchLocalRecordsForAgent(deps, agentId, status, runId) {
+    if (status === 'unknown')
         return;
-    await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
-        ...existing,
-        status,
-        updatedAt: nowIso(deps),
+    await (0, state_js_1.withStateLock)(deps.stateFilePath, async () => {
+        const index = await readHealthyIndex(deps.stateFilePath);
+        const touched = (0, state_js_1.recordsForAgent)(index, agentId).filter((record) => runId !== undefined && record.runId !== undefined
+            ? record.runId === runId
+            : !(0, state_js_1.isUnresolved)(record));
+        if (touched.length === 0)
+            return;
+        const next = { ...index };
+        for (const record of touched) {
+            next[record.idempotencyKey] = {
+                ...record,
+                status,
+                updatedAt: nowIso(deps),
+            };
+        }
+        await (0, state_js_1.writeIndex)(deps.stateFilePath, next);
     });
 }
 async function setup(deps, args) {
@@ -377,8 +393,8 @@ async function delegate(deps, args) {
  * the agent remotely. Live-verified 2026-08-22: Agent.get/getRun/list 404'd
  * the provisional id while the real agent existed under a different id.
  * Resolution order:
- *   1. the send() run's own agentId, when the server populated it with
- *      something different from the provisional id;
+ *   1. the send() run's own agentId, when the server populated it with a
+ *      usable id different from the provisional id;
  *   2. reconciliation through the cloud agent list by the
  *      metadata.yellowIdempotencyKey marker this CLI stamps on every agent
  *      it creates (live-verified to read back);
@@ -394,7 +410,8 @@ async function delegate(deps, args) {
  * "simplify" this into a best-effort fallback that persists the provisional id.
  */
 async function resolveCanonicalAgentId(deps, provisionalId, run, idempotencyKey) {
-    if (run.agentId !== '' && run.agentId !== provisionalId) {
+    // `status`, `cancel` and `follow-up` refuse an ID of any other shape.
+    if ((0, validate_js_1.isAgentId)(run.agentId) && run.agentId !== provisionalId) {
         return run.agentId;
     }
     try {
@@ -406,7 +423,8 @@ async function resolveCanonicalAgentId(deps, provisionalId, run, idempotencyKey)
                 includeArchived: true,
                 ...(cursor !== undefined ? { cursor } : {}),
             });
-            const match = res.items.find((a) => a.metadata['yellowIdempotencyKey'] === idempotencyKey);
+            const match = res.items.find((a) => a.metadata['yellowIdempotencyKey'] === idempotencyKey &&
+                (0, validate_js_1.isAgentId)(a.agentId));
             if (match !== undefined)
                 return match.agentId;
             if (res.nextCursor === undefined)
@@ -418,6 +436,20 @@ async function resolveCanonicalAgentId(deps, provisionalId, run, idempotencyKey)
         // fall through to UNKNOWN_OUTCOME — provisional id is not usable
     }
     return (0, errors_js_1.throwAppError)('CURSOR_UNKNOWN_OUTCOME', 'launch succeeded but the canonical agent id could not be resolved.');
+}
+/**
+ * A follow-up sent with the key of an unresolved launch, or of another agent's
+ * active one, would replace that record.
+ */
+function assertKeyNotReserved(index, idempotencyKey, agentId) {
+    const record = (0, state_js_1.findByIdempotencyKey)(index, idempotencyKey);
+    if (record === undefined)
+        return;
+    const reserved = (0, state_js_1.isUnresolved)(record) ||
+        (record.agentId !== agentId && !(0, state_js_1.isTerminalStatus)(record.status));
+    if (!reserved)
+        return;
+    (0, errors_js_1.throwAppError)('CURSOR_DUPLICATE_LAUNCH', `idempotency key "${idempotencyKey}" belongs to another launch (status: ${record.status}); use a new key for the follow-up.`);
 }
 async function followUp(deps, args) {
     const agentId = (0, validate_js_1.validateAgentId)(args.agentId);
@@ -433,23 +465,35 @@ async function followUp(deps, args) {
     if (info.archived) {
         (0, errors_js_1.throwAppError)('CURSOR_INVALID_INPUT', `agent ${agentId} is archived; unarchive it before sending a follow-up.`);
     }
+    assertKeyNotReserved(await readHealthyIndex(deps.stateFilePath), idempotencyKey, agentId);
     const handle = await deps.adapter.resumeAgent(agentId);
     const run = await sendWithOutcomeTracking(handle, prompt, idempotencyKey, deps.clock);
     const branch = run.branches[0];
     const accepted = sendReceipt(run, agentId);
     try {
-        const index = await readHealthyIndex(deps.stateFilePath);
-        const existing = (0, state_js_1.findByAgentId)(index, agentId);
-        await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
-            repository: info.repository ?? existing?.repository ?? '',
-            idempotencyKey,
-            createdAt: existing?.createdAt ?? nowIso(deps),
-            ...existing,
-            ...accepted,
-            status: run.status,
-            updatedAt: nowIso(deps),
-            ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
-            ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+        await (0, state_js_1.withStateLock)(deps.stateFilePath, async () => {
+            const index = await readHealthyIndex(deps.stateFilePath);
+            assertKeyNotReserved(index, idempotencyKey, agentId);
+            // An unresolved launch keeps its own record. Its run and request IDs are
+            // the only evidence that can settle it. Beside one, each follow-up also
+            // keeps its own. Otherwise the agent has one record, which this updates.
+            const records = (0, state_js_1.recordsForAgent)(index, agentId);
+            const existing = records.some(state_js_1.isUnresolved)
+                ? records.find((record) => record.idempotencyKey === idempotencyKey)
+                : records[0];
+            await (0, state_js_1.upsertRecordUnderLock)(deps.stateFilePath, {
+                repository: info.repository ?? records[0]?.repository ?? '',
+                idempotencyKey,
+                createdAt: nowIso(deps),
+                ...existing,
+                ...accepted,
+                status: run.status,
+                updatedAt: nowIso(deps),
+                ...(branch?.branch !== undefined
+                    ? { targetBranch: branch.branch }
+                    : {}),
+                ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+            });
         });
     }
     catch (err) {
@@ -474,59 +518,78 @@ async function status(deps, args) {
         const runId = (0, validate_js_1.validateRunId)(args.runId);
         run = await deps.adapter.getRun(runId, agentId);
     }
-    const index = await readHealthyIndex(deps.stateFilePath);
-    // A send whose agent could not be named left a record without this agent ID.
-    // Find it by key, or the write below would replace its run and request IDs.
-    const agentKey = info.metadata['yellowIdempotencyKey'];
-    const keyRecord = agentKey !== undefined ? (0, state_js_1.findByIdempotencyKey)(index, agentKey) : undefined;
-    // A pending launch may still be writing its own record, or may have failed to
-    // save its IDs. Only an explicit reconcile may replace it.
-    const localRecord = (0, state_js_1.findByAgentId)(index, agentId) ??
-        (keyRecord?.status === 'pending-launch' && !args.reconcile
-            ? undefined
-            : keyRecord);
-    const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
     let drift;
-    if ((args.reconcile || localRecord !== undefined) &&
-        idempotencyKey !== undefined) {
-        // An uncertain launch keeps its key reserved. Agent status says nothing
-        // about a recorded run, so only a known status of that run releases the
-        // key. Without a usable run ID, wait for an explicit reconcile.
-        const uncertain = localRecord?.status === 'unknown';
-        const recordedRunId = localRecord?.runId;
-        const reserved = uncertain &&
-            (run?.status === 'unknown' ||
-                ((0, validate_js_1.isRunId)(recordedRunId)
-                    ? run?.id !== recordedRunId
-                    : run === undefined && !args.reconcile));
-        const agentStatus = reserved
-            ? 'unknown'
-            : ((uncertain ? run?.status : undefined) ??
-                info.status ??
-                localRecord?.status ??
-                'unknown');
-        drift =
-            localRecord !== undefined &&
-                info.status !== undefined &&
-                localRecord.status !== info.status;
-        const branch = run?.branches[0];
-        await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
-            repository: info.repository ?? localRecord?.repository ?? '',
-            createdAt: localRecord?.createdAt ?? nowIso(deps),
-            ...localRecord,
-            agentId: info.agentId,
-            idempotencyKey,
-            status: agentStatus,
-            updatedAt: nowIso(deps),
-            ...(run !== undefined && !reserved ? { runId: run.id } : {}),
-            ...(branch?.branch !== undefined && !reserved
-                ? { targetBranch: branch.branch }
-                : {}),
-            ...(branch?.prUrl !== undefined && !reserved
-                ? { prUrl: branch.prUrl }
-                : {}),
-        });
-    }
+    await (0, state_js_1.withStateLock)(deps.stateFilePath, async () => {
+        const index = await readHealthyIndex(deps.stateFilePath);
+        // A send whose agent could not be named left a record without this agent ID.
+        // Find it by key, or the write below would replace its run and request IDs.
+        const agentKey = info.metadata['yellowIdempotencyKey'];
+        const keyRecord = agentKey !== undefined
+            ? (0, state_js_1.findByIdempotencyKey)(index, agentKey)
+            : undefined;
+        // A pending launch may still be writing its own record, or may have failed to
+        // save its IDs. Only an explicit reconcile may replace it.
+        // A reused key can lead to another agent's launch, which this must not
+        // write to. An agent ID saved without a run can be the provisional one, so
+        // only an explicit reconcile may match that launch to this agent.
+        const otherAgent = keyRecord?.agentId !== undefined && keyRecord.agentId !== agentId;
+        const launchRecord = (keyRecord?.status === 'pending-launch' && !args.reconcile) ||
+            (otherAgent && (keyRecord.runId !== undefined || !args.reconcile))
+            ? undefined
+            : keyRecord;
+        // A follow-up can have its own record beside an unresolved launch. Update the
+        // record that names this run, or else the launch.
+        const records = (0, state_js_1.recordsForAgent)(index, agentId);
+        const localRecord = (run !== undefined
+            ? [launchRecord, ...records].find((record) => record?.runId === run.id)
+            : undefined) ??
+            (otherAgent ? undefined : launchRecord) ??
+            records.find(state_js_1.isUnresolved) ??
+            records[0] ??
+            launchRecord;
+        const idempotencyKey = localRecord?.idempotencyKey ??
+            (keyRecord === undefined ? agentKey : undefined);
+        if ((args.reconcile || localRecord !== undefined) &&
+            idempotencyKey !== undefined) {
+            // An uncertain launch keeps its key reserved. Agent status says nothing
+            // about a recorded run, so only a known status of that run releases the
+            // key. Without a usable run ID, wait for an explicit reconcile.
+            const uncertain = localRecord?.status === 'unknown';
+            const recordedRunId = localRecord?.runId;
+            const reserved = uncertain &&
+                (run?.status === 'unknown' ||
+                    ((0, validate_js_1.isRunId)(recordedRunId)
+                        ? run?.id !== recordedRunId
+                        : !args.reconcile));
+            const agentStatus = reserved
+                ? 'unknown'
+                : ((uncertain ? run?.status : undefined) ??
+                    info.status ??
+                    localRecord?.status ??
+                    'unknown');
+            drift =
+                localRecord !== undefined &&
+                    info.status !== undefined &&
+                    localRecord.status !== info.status;
+            const branch = run?.branches[0];
+            await (0, state_js_1.upsertRecordUnderLock)(deps.stateFilePath, {
+                repository: info.repository ?? localRecord?.repository ?? '',
+                createdAt: localRecord?.createdAt ?? nowIso(deps),
+                ...localRecord,
+                agentId: info.agentId,
+                idempotencyKey,
+                status: agentStatus,
+                updatedAt: nowIso(deps),
+                ...(run !== undefined && !reserved ? { runId: run.id } : {}),
+                ...(branch?.branch !== undefined && !reserved
+                    ? { targetBranch: branch.branch }
+                    : {}),
+                ...(branch?.prUrl !== undefined && !reserved
+                    ? { prUrl: branch.prUrl }
+                    : {}),
+            });
+        }
+    });
     const branch = run?.branches[0];
     return {
         operation: 'status',
@@ -607,7 +670,7 @@ async function cancel(deps, args) {
     }
     await deps.adapter.cancelRun(runId, agentId);
     const after = await deps.adapter.getRun(runId, agentId);
-    await touchLocalRecordForAgent(deps, agentId, after.status);
+    await touchLocalRecordsForAgent(deps, agentId, after.status, runId);
     return {
         operation: 'cancel',
         agentId,
@@ -629,7 +692,7 @@ async function archive(deps, args) {
         (0, errors_js_1.throwAppError)('CURSOR_AGENT_BUSY', `agent ${agentId} has an active run; pass --force to archive anyway.`);
     }
     await deps.adapter.archiveAgent(agentId);
-    await touchLocalRecordForAgent(deps, agentId, 'archived');
+    await touchLocalRecordsForAgent(deps, agentId, 'archived');
     return { operation: 'archive', agentId, alreadyInState: false };
 }
 async function unarchive(deps, args) {
@@ -642,7 +705,7 @@ async function unarchive(deps, args) {
         return { operation: 'unarchive', agentId, alreadyInState: true };
     }
     await deps.adapter.unarchiveAgent(agentId);
-    await touchLocalRecordForAgent(deps, agentId, info.status ?? 'unknown');
+    await touchLocalRecordsForAgent(deps, agentId, info.status ?? 'unknown');
     return { operation: 'unarchive', agentId, alreadyInState: false };
 }
 async function writeArtifactFile(downloadRoot, localPath, buffer) {

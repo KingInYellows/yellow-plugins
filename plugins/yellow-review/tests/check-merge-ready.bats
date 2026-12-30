@@ -819,7 +819,8 @@ state_body() {
 @test "CLAUDE-234: a head that moved during the check leaves the tier unknown" {
   MOCK_GH_MRA_BODY=$(approval_body '[]' 1 "$OLD_SHA")
   run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$(jq -r .approval.tier <<<"$output")" = unknown ]
+  [ "$status" -eq 3 ]
+  jq -e '.verdict == "unknown" and .unknowns == ["head"] and .approval.tier == "unknown"' <<<"$output"
   [[ "$stderr" == *"head moved"* ]]
 }
 
@@ -1109,6 +1110,31 @@ $MOCK_GH_MR_EVENTS"
   jq -e '.verdict == "unknown" and .approval.tier == "unknown"
     and .approval.humanApproval == null and .approval.missing == ["tier_unknown"]' <<<"$output"
   [[ "$stderr" == *"the head moved"* ]]
+}
+
+@test "CLAUDE-563: advisory is not ready when final activity names another commit" {
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  # All three head reads still return the old commit.
+  export MOCK_GH_MR_END_ACTIVITY="[$(act 2026-11-02T10:06:00Z "$OLD_SHA")]"
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e '.approval.mode == "advisory" and .verdict == "unknown" and .unknowns == ["head"]' <<<"$output"
+  [[ "$stderr" == *"the head moved"* ]]
+}
+
+@test "CLAUDE-563: advisory is not ready when the final head read names another commit" {
+  export MOCK_GH_MRH_OID=$OLD_SHA
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e '.verdict == "unknown" and .unknowns == ["head"]' <<<"$output"
+}
+
+@test "CLAUDE-563: enforce names both the changed head and the unknown approval" {
+  config 'review_approval_gate: enforce'
+  export MOCK_GH_MRH_OID=$OLD_SHA
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e '.unknowns == ["head", "approval"]' <<<"$output"
 }
 
 @test "CLAUDE-519: an unreadable arrival timestamp explains head_time_unknown" {

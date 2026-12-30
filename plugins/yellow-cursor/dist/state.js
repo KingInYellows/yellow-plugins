@@ -52,7 +52,9 @@ exports.withStateLock = withStateLock;
 exports.upsertRecordUnderLock = upsertRecordUnderLock;
 exports.upsertRecord = upsertRecord;
 exports.findByIdempotencyKey = findByIdempotencyKey;
+exports.recordsForAgent = recordsForAgent;
 exports.findByAgentId = findByAgentId;
+exports.isUnresolved = isUnresolved;
 exports.isTerminalStatus = isTerminalStatus;
 exports.countLocalPendingReservationsForRepo = countLocalPendingReservationsForRepo;
 const crypto = __importStar(require("node:crypto"));
@@ -267,6 +269,10 @@ async function upsertRecord(stateFilePath, record) {
 function findByIdempotencyKey(index, idempotencyKey) {
     return index[idempotencyKey];
 }
+/** Every record for an agent. A follow-up can sit beside an unresolved launch. */
+function recordsForAgent(index, agentId) {
+    return Object.values(index).filter((record) => record.agentId === agentId);
+}
 function findByAgentId(index, agentId) {
     return Object.values(index).find((record) => record.agentId === agentId);
 }
@@ -283,6 +289,10 @@ exports.TERMINAL_AGENT_STATUSES = new Set([
 ]);
 /** Local-only bookkeeping statuses that are neither a live SDK status nor terminal. */
 exports.LOCAL_ONLY_STATUSES = new Set(['pending-launch', 'unknown']);
+/** The launch's outcome is not settled, so its record must keep its key and IDs. */
+function isUnresolved(record) {
+    return exports.LOCAL_ONLY_STATUSES.has(record.status);
+}
 function isTerminalStatus(status) {
     return exports.TERMINAL_AGENT_STATUSES.has(status);
 }

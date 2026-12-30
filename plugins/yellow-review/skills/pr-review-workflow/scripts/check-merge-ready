@@ -28,7 +28,9 @@
 # blockers holds fixed tokens: not_open, draft, conflicts, unresolved_threads,
 # changes_requested, review_required, ci_failing, ci_pending, ledger_findings,
 # and in enforce mode approval_required, approval_stale, cross_lineage_missing.
-# unknowns names what could not be read: pr_state, threads, reviews, ci,
+# unknowns names what could not be read: pr_state, head (a later read in the
+# same run named another commit, so the evidence may describe an older head;
+# in advisory mode too), threads, reviews, ci,
 # mergeable (GitHub reports UNKNOWN while it is still computing the merge),
 # ledger (the PR has ledger files but the summary failed, or status partial:
 # the summary skipped unreadable records, any of which may be a pending
@@ -88,7 +90,8 @@
 # (default advisory), review_approval_humans (default: the repository owner's
 # login) and review_cross_lineage_bots (default chatgpt-codex-connector[bot]),
 # each list a flow ([a, b]) or block (- a) sequence of logins. advisory lists
-# approval.missing only and leaves the verdict alone; enforce turns
+# approval.missing only and leaves the verdict alone (a changed head is still
+# the unknown head); enforce turns
 # approval_required, approval_stale and cross_lineage_missing into blockers
 # and any other token into the approval unknown; off makes no approval calls
 # and reports mode off with every other approval field null.
@@ -323,6 +326,8 @@ query MergeReadyApproval($owner: String!, $name: String!, $number: Int!) {
 TIER=unknown
 POLICY=null
 A_HEAD=""
+# true only when a read names another commit. A failed read is not a mismatch.
+HEAD_MISMATCH=false
 printf 'null' >"$WORK/reviews"
 printf '{"headTime":null,"events":null}' >"$WORK/labels"
 if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
@@ -356,6 +361,7 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
         CHANGED=${A_REST#* }
         if [ -n "$STATE_HEAD" ] && [ "$STATE_HEAD" != "$A_HEAD" ]; then
             note "the head moved during the check; tier and reviews unknown"
+            HEAD_MISMATCH=true
             A_HEAD=""
         else
             # More than the 100 reviews read: an older on-head approval or
@@ -521,7 +527,10 @@ if [ -n "$A_HEAD" ]; then
     [ "$H_RC" -ne 0 ] || END_HEAD=$(jq -r '.data.repository.pullRequest.headRefOid // empty' \
         "$WORK/head.raw" 2>/dev/null) || END_HEAD=""
     HEAD_MOVED=false
-    [ "$END_HEAD" = "$A_HEAD" ] || HEAD_MOVED=true
+    if [ "$END_HEAD" != "$A_HEAD" ]; then
+        HEAD_MOVED=true
+        [ -z "$END_HEAD" ] || HEAD_MISMATCH=true
+    fi
     if [ "$HEAD_MOVED" = false ] && [ "$CHECK_ACTIVITY" = true ]; then
         FINAL_RC=0
         rg_gh api "$ACTIVITY_URL" >"$WORK/final.raw" 2>"$WORK/final.err" || FINAL_RC=$?
@@ -534,6 +543,7 @@ if [ -n "$A_HEAD" ]; then
                 and (.[0][0].after | type == "string" and test("\\A[0-9a-f]{40,64}\\z") and . != $head)' \
             "$WORK/final.raw" >/dev/null 2>&1; then
             HEAD_MOVED=true
+            HEAD_MISMATCH=true
         elif [ "$FINAL_RC" -ne 0 ] || ! jq -se --slurpfile first "$WORK/activity.raw" '
               def push: {id, ref, after, timestamp};
               # Require an exact integer ID. Two missing IDs compare equal,
@@ -703,6 +713,7 @@ fi
 jq -n \
     --argjson pr "$PR_NUMBER" \
     --argjson stateok "$STATE_OK" \
+    --argjson headmismatch "$HEAD_MISMATCH" \
     --argjson threadsok "$THREADS_OK" \
     --slurpfile s "$WORK/state" \
     --slurpfile t "$WORK/threads" \
@@ -759,6 +770,7 @@ jq -n \
     ]
   | .unknowns = [
       (if $stateok then empty else "pr_state" end),
+      (if $headmismatch then "head" else empty end),
       (if .threads == null then "threads" else empty end),
       (if $bl.lookupFailed then "reviews" else empty end),
       (if $stateok and (.ci.state | IN("SUCCESS","NONE","PENDING","EXPECTED","FAILURE","ERROR")) then empty else "ci" end),

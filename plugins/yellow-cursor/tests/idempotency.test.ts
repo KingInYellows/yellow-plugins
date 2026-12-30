@@ -6,14 +6,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdapterError } from '../src/errors.js';
 import {
+  archive,
+  cancel,
   delegate,
   followUp,
   status,
+  unarchive,
   type RuntimeDeps,
 } from '../src/runtime.js';
 import { CursorSdkAdapter } from '../src/sdk-adapter.js';
 import { resolveSdk } from '../src/sdk-resolver.js';
-import { isTerminalStatus, readIndex } from '../src/state.js';
+import {
+  isTerminalStatus,
+  readIndex,
+  writeIndex,
+  type AgentRecord,
+} from '../src/state.js';
 
 import {
   FakeSdkAdapter,
@@ -276,7 +284,7 @@ describe('unknown-outcome marking', () => {
         .mockRejectedValueOnce(new Error('recovery write failed'));
       return {
         id: 'run-accepted',
-        agentId: 'bc-accepted',
+        agentId: 'bc-acce5',
         requestId: 'req-accepted',
         status: 'running',
         branches: [],
@@ -287,7 +295,7 @@ describe('unknown-outcome marking', () => {
         code: 'CURSOR_UNKNOWN_OUTCOME',
         message: 'initial write failed',
         retryable: false,
-        agentId: 'bc-accepted',
+        agentId: 'bc-acce5',
         runId: 'run-accepted',
         requestId: 'req-accepted',
         recoveryAction: expect.stringContaining('local'),
@@ -350,7 +358,7 @@ describe('unknown-outcome marking', () => {
       await fs.promises.writeFile(deps.stateFilePath, 'broken index');
       return {
         id: 'run-accepted',
-        agentId: 'bc-accepted',
+        agentId: 'bc-acce5',
         status: 'running',
         branches: [],
       };
@@ -361,7 +369,7 @@ describe('unknown-outcome marking', () => {
     const { index } = await readIndex(deps.stateFilePath);
     expect(index['fixed-key']).toMatchObject({
       status: 'unknown',
-      agentId: 'bc-accepted',
+      agentId: 'bc-acce5',
       runId: 'run-accepted',
     });
     await expect(delegate(deps, baseArgs())).rejects.toMatchObject({
@@ -563,6 +571,315 @@ describe('unknown-outcome marking', () => {
   });
 });
 
+describe('an unresolved launch and later work on its agent', () => {
+  const agentId = 'bc-deadbeef-0001';
+  const launch: AgentRecord = {
+    agentId,
+    runId: 'run-launch',
+    requestId: 'req-launch',
+    repository: 'https://github.com/org/repo',
+    status: 'unknown',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    idempotencyKey: 'fixed-key',
+  };
+  const withoutRun: AgentRecord = (({ runId: _, ...rest }) => rest)(launch);
+  const follow = {
+    agentId,
+    prompt: 'continue',
+    idempotencyKey: 'follow-key',
+    yes: true,
+  };
+
+  /** An agent with the launch's run and one other finished run. */
+  async function seed(record: AgentRecord, linked = true): Promise<void> {
+    await fs.promises.mkdir(path.dirname(deps.stateFilePath), {
+      recursive: true,
+    });
+    await writeIndex(deps.stateFilePath, { [record.idempotencyKey]: record });
+    const run = (id: string, runStatus: 'running' | 'finished') =>
+      [id, { id, agentId, status: runStatus, branches: [] }] as const;
+    adapter.agents.set(agentId, {
+      agentId,
+      name: '',
+      summary: '',
+      status: 'finished',
+      archived: false,
+      metadata: linked ? { yellowIdempotencyKey: 'fixed-key' } : {},
+      createdAt: launch.createdAt,
+      runs: new Map([
+        run('run-launch', 'running'),
+        run('run-other', 'finished'),
+        run('run-active', 'running'),
+      ]),
+    });
+    adapter.sendImpl = async () => ({
+      id: 'run-follow',
+      agentId,
+      requestId: 'req-follow',
+      status: 'running',
+      branches: [],
+    });
+  }
+  const records = async () => (await readIndex(deps.stateFilePath)).index;
+  const expectReserved = async () =>
+    expect(delegate(deps, baseArgs())).rejects.toMatchObject({
+      appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+    });
+
+  it.each([
+    ['with the agent metadata', true],
+    ['without the agent metadata', false],
+  ])('keeps a follow-up under its own key %s', async (_, linked) => {
+    await seed(launch, linked);
+    await followUp(deps, follow);
+    expect((await records())['fixed-key']).toEqual(launch);
+    expect((await records())['follow-key']).toMatchObject({
+      agentId,
+      runId: 'run-follow',
+      requestId: 'req-follow',
+      repository: launch.repository,
+      status: 'running',
+    });
+
+    // Reading the follow-up settles only the follow-up.
+    adapter.agents.get(agentId)?.runs.set('run-follow', {
+      id: 'run-follow',
+      agentId,
+      status: 'finished',
+      branches: [],
+    });
+    await status(deps, { agentId, runId: 'run-follow', reconcile: true });
+    expect((await records())['fixed-key']).toEqual(launch);
+    expect((await records())['follow-key']?.status).toBe('finished');
+    await expectReserved();
+
+    // The launch's own run still settles the launch.
+    await status(deps, { agentId, runId: 'run-launch', reconcile: false });
+    expect((await records())['fixed-key']).toMatchObject({
+      runId: 'run-launch',
+      status: 'running',
+    });
+  });
+
+  it('finds the launch by key when only the follow-up has the agent ID', async () => {
+    const { agentId: _, ...unnamed } = launch;
+    await seed(unnamed);
+    await followUp(deps, follow);
+    await status(deps, { agentId, runId: 'run-launch', reconcile: false });
+    expect((await records())['fixed-key']).toMatchObject({
+      agentId,
+      runId: 'run-launch',
+      status: 'running',
+    });
+  });
+
+  it.each(['unknown', 'pending-launch'])(
+    "refuses a follow-up that reuses an %s launch's key before sending it",
+    async (launchStatus) => {
+      const record = { ...launch, status: launchStatus };
+      await seed(record);
+      const send = vi.spyOn(adapter, 'sendImpl');
+      await expect(
+        followUp(deps, { ...follow, idempotencyKey: 'fixed-key' })
+      ).rejects.toMatchObject({
+        appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(await records()).toEqual({ 'fixed-key': record });
+    }
+  );
+
+  it.each([
+    ['a recorded run', launch],
+    ['no recorded run', withoutRun],
+  ])(
+    'is not settled by an archive or by cancelling another run, with %s',
+    async (_, record) => {
+      await seed(record);
+      await cancel(deps, { agentId, runId: 'run-active', yes: true });
+      expect((await records())['fixed-key']).toEqual(record);
+      await archive(deps, { agentId, yes: true, force: true });
+      expect((await records())['fixed-key']).toEqual(record);
+      await expectReserved();
+    }
+  );
+
+  it('is settled by cancelling its own run', async () => {
+    await seed(launch);
+    await cancel(deps, { agentId, runId: 'run-launch', yes: true });
+    expect((await records())['fixed-key']?.status).toBe('cancelled');
+  });
+
+  it('does not let the cancel of an older run end a newer recorded run', async () => {
+    await seed({ ...launch, status: 'running' });
+    await cancel(deps, { agentId, runId: 'run-active', yes: true });
+    expect((await records())['fixed-key']?.status).toBe('running');
+  });
+
+  it('keeps each of two follow-ups under its own key', async () => {
+    await seed(launch);
+    await followUp(deps, follow);
+    const send = adapter.sendImpl;
+    adapter.sendImpl = async (...args) => ({
+      ...(await send(...args)),
+      id: 'run-second',
+    });
+    await followUp(deps, { ...follow, idempotencyKey: 'second-key' });
+    const index = await records();
+    expect(index['fixed-key']).toEqual(launch);
+    expect(index['follow-key']?.runId).toBe('run-follow');
+    expect(index['second-key']?.runId).toBe('run-second');
+  });
+
+  it.each(['unknown', 'running'])(
+    'leaves the %s launch of another agent that reused the key alone',
+    async (launchStatus) => {
+      const other = {
+        ...launch,
+        agentId: 'bc-deadbeef-0002',
+        status: launchStatus,
+      };
+      await seed(other);
+      await status(deps, { agentId, reconcile: false });
+      await status(deps, { agentId, runId: 'run-other', reconcile: true });
+      expect(await records()).toEqual({ 'fixed-key': other });
+
+      await expect(
+        followUp(deps, { ...follow, idempotencyKey: 'fixed-key' })
+      ).rejects.toMatchObject({
+        appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+      });
+      await followUp(deps, follow);
+      await status(deps, { agentId, reconcile: true });
+      expect((await records())['fixed-key']).toEqual(other);
+      expect((await records())['follow-key']?.status).toBe('finished');
+    }
+  );
+
+  it('matches a launch saved with a provisional agent ID only on a reconcile', async () => {
+    const provisional = { ...withoutRun, agentId: 'bc-deadbeef-0009' };
+    await seed(provisional);
+    await status(deps, { agentId, reconcile: false });
+    expect(await records()).toEqual({ 'fixed-key': provisional });
+    await status(deps, { agentId, reconcile: true });
+    expect((await records())['fixed-key']).toMatchObject({
+      agentId,
+      status: 'finished',
+    });
+  });
+
+  it('is not what a settled record becomes when Cursor reports no status', async () => {
+    await seed({ ...launch, status: 'running' });
+    adapter.getRun = async (id) => ({
+      id,
+      agentId,
+      status: 'unknown',
+      branches: [],
+    });
+    adapter.cancelRun = async () => undefined;
+    await cancel(deps, { agentId, runId: 'run-launch', yes: true });
+    expect((await records())['fixed-key']?.status).toBe('running');
+
+    await archive(deps, { agentId, yes: true, force: true });
+    const getAgent = adapter.getAgent.bind(adapter);
+    adapter.getAgent = async (id) => {
+      const { status: _, ...info } = await getAgent(id);
+      return info;
+    };
+    await unarchive(deps, { agentId, yes: true });
+    expect((await records())['fixed-key']?.status).toBe('archived');
+  });
+
+  it('needs a reconcile, not just any finished run, when no run was recorded', async () => {
+    await seed(withoutRun);
+    const read = { agentId, runId: 'run-other' };
+    await status(deps, { ...read, reconcile: false });
+    const { 'fixed-key': record } = await records();
+    expect(record).toMatchObject({
+      status: 'unknown',
+      requestId: 'req-launch',
+    });
+    expect(record?.runId).toBeUndefined();
+    await expectReserved();
+    await status(deps, { ...read, reconcile: true });
+    expect((await records())['fixed-key']?.status).toBe('finished');
+  });
+
+  it.each([
+    ['finds the real agent by its key', 'bc-c0de', 'running'],
+    ['keeps the launch unresolved', 'agent/2', 'unknown'],
+  ])(
+    'with an unusable agent ID from the send, %s',
+    async (_, listedId, expected) => {
+      adapter.sendImpl = async () => ({
+        id: 'run-launch',
+        agentId: 'agent/1',
+        status: 'running',
+        branches: [],
+      });
+      adapter.listAgentsImpl = async () => ({
+        items: [
+          {
+            agentId: listedId,
+            name: '',
+            summary: '',
+            archived: false,
+            metadata: { yellowIdempotencyKey: 'fixed-key' },
+          },
+        ],
+      });
+      const sent = delegate(deps, baseArgs());
+      if (expected === 'running') {
+        await expect(sent).resolves.toMatchObject({ agentId: listedId });
+      } else {
+        await expect(sent).rejects.toMatchObject({
+          appError: { code: 'CURSOR_UNKNOWN_OUTCOME', runId: 'run-launch' },
+        });
+        expect((await records())['fixed-key']?.agentId).toBeUndefined();
+      }
+      expect((await records())['fixed-key']).toMatchObject({
+        runId: 'run-launch',
+        status: expected,
+      });
+      await expectReserved();
+    }
+  );
+
+  it.each([
+    [{ status: 'running' }, 'bc-c0de'],
+    [{ status: 'unexpected' }, undefined],
+  ])(
+    'drops wrongly typed SDK fields of a send: %j',
+    async (fields, expectedAgent) => {
+      const send = async () => ({
+        id: 'run-1',
+        agentId: expectedAgent ?? 'agent/1',
+        requestId: 7,
+        git: { branches: [{ repoUrl: 'r', branch: {}, prUrl: 5 }] },
+        ...fields,
+      });
+      vi.mocked(resolveSdk).mockReturnValue({
+        Agent: {
+          list: async () => ({ items: [] }),
+          create: async () => ({ agentId: 'bc-a', send }),
+        },
+      } as unknown as ReturnType<typeof resolveSdk>);
+      const local = { ...deps, adapter: new CursorSdkAdapter(tmpDir) };
+      await delegate(local, baseArgs()).catch(() => undefined);
+      const { 'fixed-key': record } = await records();
+      expect(record).toMatchObject({
+        runId: 'run-1',
+        status: expectedAgent ? 'running' : 'unknown',
+      });
+      expect(record?.agentId).toBe(expectedAgent);
+      for (const field of ['requestId', 'targetBranch', 'prUrl']) {
+        expect(record).not.toHaveProperty(field);
+      }
+    }
+  );
+});
+
 describe('createAgent() failure does not strand the reservation', () => {
   it('an auth-shaped createAgent() failure surfaces its normal code and allows a same-key retry', async () => {
     adapter.createImpl = async () => {
@@ -590,7 +907,7 @@ describe('createAgent() failure does not strand the reservation', () => {
     // Restore a working createAgent and confirm the same key can retry.
     adapter.createImpl = async (options) => {
       const state = {
-        agentId: 'bc-retry-provisional',
+        agentId: 'bc-4e50',
         name: 'agent',
         summary: '',
         status: 'running' as const,
@@ -606,7 +923,7 @@ describe('createAgent() failure does not strand the reservation', () => {
     adapter.sendImpl = async (state) => {
       const run = {
         id: 'run-retry',
-        agentId: 'bc-retry-created',
+        agentId: 'bc-4e51',
         status: 'running' as const,
         branches: [],
       };
@@ -615,7 +932,7 @@ describe('createAgent() failure does not strand the reservation', () => {
     };
     const result = await delegate(deps, baseArgs());
     expect(result.status).toBe('running');
-    expect(result.agentId).toBe('bc-retry-created');
+    expect(result.agentId).toBe('bc-4e51');
   });
 
   it('a rate-limit-shaped createAgent() failure also terminal-marks the reservation for retry', async () => {

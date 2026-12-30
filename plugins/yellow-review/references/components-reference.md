@@ -211,7 +211,8 @@ flags, exit codes, trust-boundary rules and library behavior.
   than the head arrived (the same second is `approval_stale`): the newest entry
   of the head branch's repository activity, which must lead to the head, else
   `head_time_unknown`; a head that moved by the final re-read leaves the
-  approval unknown), the high-tier cross-lineage review on the head, and
+  approval unknown, and is the unknown `head` in the verdict under `advisory`
+  too), the high-tier cross-lineage review on the head, and
   `missing` tokens, which block only under `enforce`
 - `pr-base-remote <pr-url>` — prints the configured remote whose fetch URL names
   the PR's base repository (`origin` tried first, host, owner and repo compared

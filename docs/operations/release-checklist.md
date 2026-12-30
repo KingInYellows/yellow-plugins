@@ -317,7 +317,9 @@ Section 4 security directives.
 
 - [ ] After the final candidate commit, confirm the clean HEAD matches the SHA
       recorded in Section 1.1. Run the release check once and archive its output
-      and exit code with that SHA.
+      and exit code with that SHA and the state of the version's tag on
+      `origin`. The catalog check compares against the local tag, so a clone
+      that lacks a tag `origin` has would pass without comparing anything.
 
   ```bash
   (
@@ -330,25 +332,44 @@ Section 4 security directives.
     [ "$sha" = "${CANDIDATE_SHA:?Record it in Section 1.1 first}" ] ||
       { echo "HEAD $sha is not the recorded candidate." >&2; exit 1; }
     version=$(node -p "require('./package.json').version")
+    # Prints the tag object on origin, or "absent". Only exit 2 means absent.
+    remote_tag() {
+      tag_rc=0
+      tag_line=$(git ls-remote --exit-code --tags origin "refs/tags/v$version") || tag_rc=$?
+      case "$tag_rc" in
+        0) printf '%s\n' "${tag_line%%[[:space:]]*}" ;;
+        2) echo absent ;;
+        *) return 1 ;;
+      esac
+    }
+    tag=$(remote_tag) || { echo 'Tag lookup on origin failed. Stop.' >&2; exit 1; }
+    local_tag=$(git rev-parse -q --verify "refs/tags/v$version") || local_tag=absent
+    [ "$local_tag" = "$tag" ] || {
+      echo "v$version is $local_tag here but $tag on origin. Reconcile them first." >&2
+      exit 1
+    }
     archive=".ci-artifacts/releases/v$version"
     mkdir -p "$archive"
     run=$(mktemp -d "$archive/$sha.XXXXXX")
     log="$run/release-validation.log"
     printf 'Validation log %s\n' "$log"
-    printf 'HEAD=%s\n' "$sha" > "$log"
+    printf 'HEAD=%s\nTAG=v%s %s\n' "$sha" "$version" "$tag" > "$log"
     rc=0
     pnpm release:check >> "$log" 2>&1 || rc=$?
     printf '\nrelease:check exit=%s\n' "$rc" >> "$log"
     [ "$rc" -eq 0 ] || { echo "release:check failed ($rc). Read the log." >&2; exit "$rc"; }
     [ "$(clean_head)" = "$sha" ] || { echo 'Candidate changed.' >&2; exit 1; }
+    now=$(remote_tag) || { echo 'Tag lookup on origin failed. Discard this log.' >&2; exit 1; }
+    [ "$now" = "$tag" ] || { echo "v$version changed on origin. Discard this log." >&2; exit 1; }
     echo 'Candidate unchanged.' >> "$log"
     echo 'release:check passed. Candidate unchanged.'
   )
   ```
 
-  Stop on any failure. Reuse the log only while HEAD is unchanged and the
-  working tree and index remain clean. Any new commit or uncommitted change
-  invalidates the evidence. Repeat validation on the final clean candidate.
+  Stop on any failure. Reuse the log only while HEAD and the version's tag are
+  unchanged and the working tree and index remain clean. Any new commit,
+  uncommitted change or tag change invalidates the evidence. Repeat validation
+  on the final clean candidate.
 
 - [ ] **Linting**: No errors
   - Command: `pnpm lint`
@@ -415,9 +436,36 @@ focus.
 
 - [ ] Record the exact log path printed in Section 2.1 under
       `.ci-artifacts/releases/vX.Y.Z/`. Verify the log shows exit code 0 and
-      ends with `Candidate unchanged.` Before signing off, confirm that
-      `git status --porcelain --untracked-files=normal` is still empty and
-      `git rev-parse HEAD` still matches the logged SHA.
+      ends with `Candidate unchanged.`
+
+- [ ] Right before signing off, confirm that the log still describes this
+      candidate. If this stops, discard the log and repeat Section 2.1. A failed
+      lookup does not mean that the tag is absent.
+
+  ```bash
+  VALIDATION_LOG=<log path from Section 2.1>
+  (
+    stop() { echo "$1 Stop." >&2; exit 1; }
+    log=${VALIDATION_LOG:?Set it to the log path first}
+    changes=$(git status --porcelain --untracked-files=normal) || stop 'git status failed.'
+    [ -z "$changes" ] || stop 'The working tree is not clean.'
+    sha=$(git rev-parse --verify HEAD) || stop 'HEAD is unreadable.'
+    grep -Fqx "HEAD=$sha" "$log" || stop 'The log is for another commit.'
+    name=$(sed -n 's/^TAG=\(v[^ ]*\) .*/\1/p' "$log")
+    [ -n "$name" ] || stop 'The log names no tag.'
+    rc=0
+    line=$(git ls-remote --exit-code --tags origin "refs/tags/$name") || rc=$?
+    case "$rc" in
+      0) now=${line%%[[:space:]]*} ;;
+      2) now=absent ;;
+      *) stop 'Tag lookup on origin failed.' ;;
+    esac
+    here=$(git rev-parse -q --verify "refs/tags/$name") || here=absent
+    grep -Fqx "TAG=$name $now" "$log" || stop "$name changed on origin."
+    [ "$here" = "$now" ] || stop "$name differs between this clone and origin."
+    echo 'The log still matches the candidate.'
+  )
+  ```
 
 **Reference**: Section 4 directive - CI artifacts must be archived, Section 6
 metrics/observability.
@@ -650,11 +698,12 @@ commit, such as a runner outage or a wrong setting or secret. If
 `gh run rerun <run-id> --failed`, which rebuilds the same commit without a new
 dispatch. Do not rerun a `version-or-publish` job that failed after it pushed the
 catalog tag: the rerun finds the tag, passes, and releases nothing. Use the steps
-below for that, or when the run cannot be rerun. If a GitHub Release exists but
-has no files, delete it first with `gh release delete vX.Y.Z`, which keeps the
-tag, because the steps below stop when the release exists. They rebuild that
-commit. If its code or workflow file is at fault, merge a fix with a
-changeset and release a new catalog version instead.
+below for that, or when the run cannot be rerun. The steps below stop when a
+Release exists. If it has no files, delete it first with
+`gh release delete vX.Y.Z`, which keeps the tag. If it has only some of its
+files, follow "The Release has only some of its files" in `.github/releases.md`
+first. The steps rebuild the tagged commit. If its code or workflow file is at
+fault, merge a fix with a changeset and release a new catalog version instead.
 
 > **Warning**: This section is for emergency recovery only. In normal releases,  
 > tags are created automatically by the workflow.
@@ -685,17 +734,33 @@ disabled, nothing can publish, so wait instead of tagging by hand.
   echo "Merge commit: $MERGE_SHA"
   ```
 
-- [ ] Confirm that Git and `gh` use the same repository. In a fork checkout,
-      `origin` can be the fork while `gh` works on the upstream repository.
-      Keep `$REPO` for the steps below.
+- [ ] Confirm that Git and `gh` use the same repository on the same host. In a
+      fork checkout, `origin` can be the fork while `gh` works on the upstream
+      repository. `origin` must also have exactly one push URL, because a push
+      goes to all of them. An SSH host alias from `~/.ssh/config` does not
+      match, so use the real host name. Keep `$REPO` for the steps below.
 
   ```bash
   REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-  for url in "$(git remote get-url origin)" "$(git remote get-url --push origin)"; do
-    slug=$(printf '%s\n' "$url" | sed -E 's#/$##; s#\.git$##; s#.*[:/]([^/:]+/[^/]+)$#\1#')
+  # host/owner/repo, without the scheme, credentials, default port or .git.
+  repo_id() {
+    printf '%s\n' "$1" | sed -E \
+      -e 's#^[a-z+]+://([^/@]*@)?([^/:]+)(:(22|443))?/+#\2/#' \
+      -e 's#^([^/@:]*@)?([^/:]+):/*#\2/#' \
+      -e 's#/+$##' -e 's#\.git$##' -e 's#^ssh\.github\.com/#github.com/#'
+  }
+  target=$(repo_id "$(gh repo view --json url -q .url)")
+  fetch_url=$(git remote get-url origin)
+  push_urls=$(git remote get-url --push --all origin)
+  if [ "$(printf '%s\n' "$push_urls" | grep -c .)" != 1 ]; then
+    echo 'origin must have exactly one push URL. Stop.' >&2
+    REPO=""
+  fi
+  for url in "$fetch_url" "$push_urls"; do
     # GitHub ignores case in owner and repository names.
-    if [ -z "$REPO" ] || ! printf '%s\n' "$slug" | grep -Fqix -- "$REPO"; then
-      echo "origin uses $slug but gh uses ${REPO:-nothing}. Stop." >&2
+    if [ -z "$REPO" ] || [ -z "$target" ] ||
+      ! repo_id "$url" | grep -Fqix -- "$target"; then
+      echo "origin does not match the gh repository ${target:-(none)}. Stop." >&2
       REPO=""
       break
     fi
@@ -907,9 +972,17 @@ outputs.
     for file in "yellow-plugins-v$VERSION.tar.gz" sbom.json dependencies.txt SHA256SUMS.txt; do
       [ -f "$file" ] || { echo "Missing $file" >&2; exit 1; }
     done
-    sha256sum -c SHA256SUMS.txt
+    # A checksum file that omits a payload would still pass sha256sum -c.
+    # So would a row without a checksum, so mark any row of another shape.
+    listed=$(sed -E -e 's#^[0-9a-f]{64} [ *](\./)?##' -e t -e 's#^#invalid: #' SHA256SUMS.txt | LC_ALL=C sort)
+    expected=$(printf '%s\n' "yellow-plugins-v$VERSION.tar.gz" sbom.json dependencies.txt | LC_ALL=C sort)
+    [ "$listed" = "$expected" ] || {
+      echo 'SHA256SUMS.txt does not list exactly the three expected files.' >&2
+      exit 1
+    }
+    sha256sum --strict -c SHA256SUMS.txt
   )
-  # Expected: All files OK
+  # Expected: OK for all three files
   ```
 
 **Reference**: `.github/workflows/version-packages.yml` build-and-release job,

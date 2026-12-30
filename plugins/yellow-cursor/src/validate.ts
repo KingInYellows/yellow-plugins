@@ -125,6 +125,16 @@ export function validateModelId(input: string | undefined): string | undefined {
 
 const AGENT_ID_RE = /^bc-[0-9a-f-]+$/i;
 
+/** The agent IDs that `status`, `cancel` and `follow-up` accept. */
+export function isAgentId(input: unknown): input is string {
+  return (
+    typeof input === 'string' &&
+    input.length >= 4 &&
+    input.length <= 128 &&
+    AGENT_ID_RE.test(input)
+  );
+}
+
 export function validateAgentId(input: string): string {
   if (input.length < 4 || input.length > 128) {
     return throwAppError(
@@ -259,7 +269,11 @@ export function validateLocalOutPath(input: string): string {
       'output path must not contain ".." segments'
     );
   }
-  if (segments.some((segment) => segment.length > 0 && OUT_PATH_METACHAR_RE.test(segment))) {
+  if (
+    segments.some(
+      (segment) => segment.length > 0 && OUT_PATH_METACHAR_RE.test(segment)
+    )
+  ) {
     return throwAppError(
       'CURSOR_INVALID_INPUT',
       'output path contains unsafe shell metacharacters'
@@ -330,7 +344,9 @@ export async function ensureContainedPathForWrite(
     return;
   }
 
-  const segments = dirRel.split(path.sep).filter((segment) => segment.length > 0);
+  const segments = dirRel
+    .split(path.sep)
+    .filter((segment) => segment.length > 0);
   let current = resolvedRoot;
   for (const segment of segments) {
     current = path.join(current, segment);
