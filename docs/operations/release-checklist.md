@@ -170,11 +170,12 @@ semver bump rules.
       a later one.
 
   ```bash
-  git rev-parse HEAD
-  # Record this value. Immediately before merging (end of Phase 0 step 5),
-  # `git fetch origin && git rev-parse origin/<branch>` and compare — if it
-  # moved, the PR changed underneath you: re-run Sections 1-4 against the new
-  # head before merging.
+  CANDIDATE_SHA=$(git rev-parse HEAD)
+  echo "$CANDIDATE_SHA"
+  # Record this value; Section 2.1 checks it. Immediately before merging (end
+  # of Phase 0 step 5), `git fetch origin && git rev-parse origin/<branch>` and
+  # compare — if it moved, the PR changed underneath you: re-run Sections 1-4
+  # against the new head before merging.
   ```
 
 - [ ] `main` CI is green, and the branch passes the Section 2 local run
@@ -285,6 +286,9 @@ Section 4 security directives.
   # entries), commit it as part of this branch.
   ```
 
+  A commit made here changes the candidate. Push it to the release PR, then
+  repeat the last two steps of Section 1.1 to record the new `CANDIDATE_SHA`.
+
 - [ ] No version conflicts in workspace packages
 
   ```bash
@@ -323,6 +327,8 @@ Section 4 security directives.
       [ -z "$changes" ] && git rev-parse --verify HEAD
     }
     sha=$(clean_head) || { echo 'A clean candidate is required.' >&2; exit 1; }
+    [ "$sha" = "${CANDIDATE_SHA:?Record it in Section 1.1 first}" ] ||
+      { echo "HEAD $sha is not the recorded candidate." >&2; exit 1; }
     version=$(node -p "require('./package.json').version")
     archive=".ci-artifacts/releases/v$version"
     mkdir -p "$archive"
@@ -333,9 +339,10 @@ Section 4 security directives.
     rc=0
     pnpm release:check >> "$log" 2>&1 || rc=$?
     printf '\nrelease:check exit=%s\n' "$rc" >> "$log"
-    [ "$rc" -eq 0 ] || exit "$rc"
+    [ "$rc" -eq 0 ] || { echo "release:check failed ($rc). Read the log." >&2; exit "$rc"; }
     [ "$(clean_head)" = "$sha" ] || { echo 'Candidate changed.' >&2; exit 1; }
     echo 'Candidate unchanged.' >> "$log"
+    echo 'release:check passed. Candidate unchanged.'
   )
   ```
 
