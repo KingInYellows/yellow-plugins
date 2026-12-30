@@ -70,6 +70,11 @@ if (args.includes('add')) {
       path.join(installedPath, 'codex/skills/plan-status/SKILL.md'),
       '\nchanged\n'
     );
+  if (scenario === 'helper')
+    fs.appendFileSync(
+      path.join(installedPath, 'lib/delegation-preview.py'),
+      '\n# changed\n'
+    );
   if (scenario === 'resource') {
     fs.writeFileSync(
       path.join(installedPath, 'codex/skills/plan-status/extra.md'),
@@ -121,8 +126,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   let result;
   if (request.method === 'initialize') result = { codexHome: home };
   if (request.method === 'skills/list') {
-    let skills = JSON.parse(fs.readFileSync(path.join(source, 'catalog/plugins/yellow-core.json'), 'utf8'))
-      .targets.codex.skillAllowlist.map((name) => ({
+    let skills = JSON.parse(
+      fs.readFileSync(
+        path.join(source, 'catalog/plugins/yellow-core.json'),
+        'utf8'
+      )
+    ).targets.codex.skillAllowlist.map((name) => ({
       name: 'yellow-core:' + name,
       pluginId: 'yellow-core@yellow-plugins',
       enabled: true,
