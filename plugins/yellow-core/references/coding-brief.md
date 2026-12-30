@@ -47,9 +47,10 @@ characters and common credential patterns.
 - Begin the direct request with an action like “Investigate” or “Implement”. For
   other phrasing, the host extracts the operator's action and recipient. Answer
   an unclear request such as “plan and implement” with `mode` set to `advice` or
-  `implementation`. When an answer contradicts a clear request, clarify the
-  operator's intent and update the request before previewing again. To cancel,
-  send the host and `"cancel": true`.
+  `implementation`. The brief then keeps the request and adds a `Confirmed mode`
+  line that replaces its other actions. When an answer contradicts a clear
+  request, clarify the operator's intent and update the request before
+  previewing again. To cancel, send the host and `"cancel": true`.
 - Omit `plan` for chat. Otherwise use a project-relative `.md` path without
   links, hidden segments or shell punctuation. Select a whole file for one task
   or pass `lines` as an inclusive pair such as `[5, 19]`. The JSON input and
@@ -61,8 +62,9 @@ The helper groups selected Markdown by level-two headings such as Overview,
 Acceptance Criteria, Starting evidence, Scope, Exclusions, Constraints,
 Verification, Expected return and Open Questions. Other text stays in evidence.
 The reader tracks code fences before the selected lines so headings inside
-examples stay literal. Only selected text enters the brief. Reference fields
-carry their own labels. No plan text sets a routing field. The renderer prefixes
+examples stay literal. A selection that starts below a heading keeps that
+heading's field. Only selected text enters the brief. Reference fields carry
+their own labels. No plan text sets a routing field. The renderer prefixes
 continuation lines with a pipe and replaces embedded fence markers with
 `[fence-marker]`.
 

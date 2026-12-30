@@ -235,7 +235,7 @@ refuse() {
   jq -e '.brief | contains("Reference done: Keep both rows.") and
         (contains("Final observation.") or contains("xxx") or contains("yyy") | not)' <<< "$output"
   preview "$(jq -c '.lines = [5,5]' "$fixtures/plan.json")"
-  jq -e '.brief | contains("Final observation.") and contains("Done: unknown")' <<< "$output"
+  jq -e '.brief | contains("Reference done: Final observation.")' <<< "$output"
   refuse "$(jq -c '.lines = [4,4]' "$fixtures/plan.json")"
 }
 
@@ -259,7 +259,16 @@ refuse() {
     jq -e '.status == "needs-input" and .target == "claude" and .mode == null
            and .question == "Which mode (advice or implementation)?"' <<< "$output"
     preview "$(jq -c '.mode="implementation"' <<< "$task")"
-    jq -e '.status == "preview" and .target == "claude" and .mode == "implementation"' <<< "$output"
+    jq -e '.status == "preview" and .target == "claude" and .mode == "implementation"
+           and (.brief | contains("Confirmed mode: implementation"))' <<< "$output"
+    preview "$(jq -c '.mode="advice"' <<< "$task")"
+    jq -e --arg verb "$action" '.status == "preview" and .mode == "advice" and
+           (.brief | contains($verb + " the parser fix.\nConfirmed mode: advice (findings or a plan, no edits). This replaces"))' <<< "$output"
+  done
+  # A clear request, or an answer that only fills a gap, adds nothing.
+  for request in 'Investigate rows' 'Delegate this'; do
+    preview "$(jq -nc --arg r "$request" '{host:"codex",target:"claude",mode:"advice",request:$r}')"
+    jq -e '.mode == "advice" and (.brief | contains("Confirmed mode") | not)' <<< "$output"
   done
 }
 
@@ -285,6 +294,7 @@ refuse() {
 
 @test "read-only requests with a negated edit action never select implementation" {
   for request in 'Change nothing; investigate the failure.' 'Change no files, review the parser.' \
+                 'Change no source files. Explain why CI fails.' 'Modify no production code; review it.' \
                  'Implement nothing. Explain the result.' 'Ask Codex to change nothing and investigate.'; do
     task=$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:$r}')
     preview "$task"
@@ -294,6 +304,8 @@ refuse() {
   done
   preview '{"host":"claude","request":"Implement no-op handling."}'
   jq -e '.mode == "implementation"' <<< "$output"
+  preview '{"host":"claude","target":"codex","request":"Add no new files. Fix the parser."}'
+  jq -e '.mode == null and .status == "needs-input"' <<< "$output"
 }
 
 @test "ordinary risk and task names pass while a standalone credential pattern fails closed" {
@@ -420,5 +432,20 @@ refuse() {
   done
   for range in null false '[1]' '[0,1]' '[1,true]' '[2,1]' '[1,999]'; do
     refuse "$(jq -c --argjson range "$range" '.lines = $range' "$fixtures/plan.json")"
+  done
+}
+
+@test "a range that starts below its heading keeps the section without copying skipped text" {
+  preview '{"host":"claude","request":"Investigate","plan":"plans/rows.md","lines":[13,13]}'
+  jq -e '.brief | contains("Reference exclusions: Leave the exporter alone.")
+         and (contains("single-row") or contains("two-row") | not)' <<< "$output"
+  preview '{"host":"claude","request":"Investigate","plan":"plans/rows.md","lines":[5,9]}'
+  jq -e '.brief | contains("Reference done: Show both rows")
+         and contains("Reference evidence: The two-row fixture")' <<< "$output"
+  printf '%s\n' '## Exclusions' 'No UI' '## Private title' 'Loose note' '```' '## Scope' '```' 'Tail' > plans/rows.md
+  before=$(state)
+  for lines in '[4,4]' '[8,8]'; do
+    preview "$(jq -nc --argjson l "$lines" '{host:"claude",request:"Investigate",plan:"plans/rows.md",lines:$l}')"
+    jq -e '.brief | contains("Reference evidence: ") and (contains("Private title") or contains("Reference scope") | not)' <<< "$output"
   done
 }
