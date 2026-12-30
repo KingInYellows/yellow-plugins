@@ -103,7 +103,7 @@ stash() {
   git --literal-pathspecs diff --cached --quiet HEAD -- "$path" || git --literal-pathspecs diff --quiet -- "$path" \
     || die 'the staged version of the file differs from the file itself. Stage or unstage all of it first. Nothing was stashed.'
   dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
-  tree=$(export GIT_INDEX_FILE="$dir/index" && git read-tree HEAD && git update-index --add --remove -- "$path" && git write-tree) || tree=''
+  tree=$(export GIT_INDEX_FILE="$dir/index" && git read-tree "$head" && git update-index --add --remove -- "$path" && git write-tree) || tree=''
   rm -rf -- "$dir"
   [ -n "$tree" ] || die 'git could not read the edits. Nothing was stashed.'
   [ "$tree" != "$(git rev-parse "$head^{tree}")" ] || die 'the file has no changes to stash'
@@ -111,7 +111,13 @@ stash() {
   { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
     && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path") \
     && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
-  git --literal-pathspecs checkout -q HEAD -- "$path" >&2 \
+  # Someone may have saved the file again in the meantime.
+  git --literal-pathspecs diff --quiet "$entry" -- "$path" \
+    && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } || {
+    git update-ref -d "$STASH_REF/$entry" "$entry"
+    die 'the file changed while it was being saved. It was left as it is. Nothing was stashed.'
+  }
+  git --literal-pathspecs checkout -q "$head" -- "$path" >&2 \
     || die "the edits are saved, but the file could not be cleaned. \`git stash apply $entry\` restores them."
   printf 'stash: %s\n' "$entry"
 }

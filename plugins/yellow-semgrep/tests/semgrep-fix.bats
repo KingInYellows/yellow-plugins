@@ -193,6 +193,24 @@ saved() { git for-each-ref --format='%(refname:lstrip=2)' refs/yellow-semgrep; }
   [ -z "$(saved)" ]
 }
 
+@test "stash leaves a file alone that changes while it is saved" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v git)"
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
+#!/usr/bin/env bash
+[ "\$1" != update-ref ] || [ "\$2" = -d ] || echo newer >> src/app.py
+exec '$real' "\$@"
+GT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine\nnewer' ]
+  [ -z "$(saved)" ]
+}
+
 @test "unstash works after the approved fix is committed" {
   printf 'mine\n' >> src/app.py
   run --separate-stderr fix stash src/app.py

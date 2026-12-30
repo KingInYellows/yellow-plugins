@@ -1445,29 +1445,23 @@ rl_run_ctags() {
 
 # Decide at EOF. Leaving early can break a working producer's pipe.
 # Keep both statuses even without pipefail and when a timeout also
-# leaves the reader without a match.
+# leaves the reader without a match. The reader exits 3 when the output shows
+# another program: Exuberant Ctags has its own banner, and BSD ctags rejects the
+# options with a usage error. No output, or any other error, proves nothing.
 rl_ctags_probe() {
   local -a status
-  rl_run_ctags "$1" 2>/dev/null | awk -v probe="$1" '
+  rl_run_ctags "$1" 2>&1 | awk -v probe="$1" '
     probe == "--version" && /Universal Ctags/ { seen = 1 }
     probe == "--list-fields" && $1 == "e" && $2 == "end" { seen = 1 }
-    END { if (!seen) exit 1 }
+    tolower($0) ~ /exuberant ctags|(illegal|invalid|unrecognized|unknown) option|^usage:/ { other = 1 }
+    END { exit seen ? 0 : (other ? 3 : 1) }
   '
   status=("${PIPESTATUS[@]}")
+  if [ "${status[1]}" = 3 ] && [ "${status[0]}" -lt 124 ]; then RL_CTAGS_ABSENT=yes; fi
   case "${status[0]}" in
-    0)
-      [ "${status[1]}" = 0 ] && return 0
-      RL_CTAGS_ABSENT=yes
-      return 1
-      ;;
+    0) [ "${status[1]}" = 0 ]; return ;;
     124 | 137) rl_err "ctags probe timed out: scope unverified" ;;
-    *)
-      # BSD ctags rejects the options and never names Universal Ctags. Codes
-      # from 125 up come from timeout or a signal, so they may pass. So may a
-      # later failure of a ctags that did name itself.
-      if [ "$1" = --version ] && [ "${status[1]}" != 0 ] && [ "${status[0]}" -lt 124 ]; then RL_CTAGS_ABSENT=yes; fi
-      rl_err "ctags probe exited ${status[0]}: scope unverified"
-      ;;
+    *) rl_err "ctags probe exited ${status[0]}: scope unverified" ;;
   esac
   return 1
 }

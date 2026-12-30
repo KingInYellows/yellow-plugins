@@ -13,7 +13,7 @@ setup() {
   cat >"$BATS_TEST_TMPDIR/bin/ctags" <<'STUB'
 #!/bin/sh
 probe() {
-  printf '%s\n' "$1"
+  [ "$1" = silent ] || printf '%s\n' "$1"
   case "$2" in
     ok) return 0 ;;
     fail)
@@ -363,11 +363,13 @@ seed_verified_site() {
   observe "$head" "[$blocker]" >/dev/null
   CTAGS_FIELD=none CTAGS_FIELDS_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
   fold | jq -e '.merge_blocking == 1'
+  CTAGS_BANNER=silent CTAGS_VERSION_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
   # Exuberant Ctags has another banner. BSD ctags exits with a usage error.
-  for mode in ok fail; do
+  for mode in 'Exuberant Ctags 5.8:ok' 'usage: ctags [-BFTaduwvx]:fail'; do
     observe "$head" "[$blocker]" >/dev/null
     fold | jq -e '.merge_blocking == 1'
-    CTAGS_BANNER='usage: ctags' CTAGS_VERSION_MODE=$mode observe "$head" "[$minor]" | jq -e '.merged == 1'
+    CTAGS_BANNER=${mode%:*} CTAGS_VERSION_MODE=${mode##*:} observe "$head" "[$minor]" | jq -e '.merged == 1'
     fold | jq -e '.merge_blocking == 0'
   done
   # Without timeout or gtimeout, no lookup can ever run.

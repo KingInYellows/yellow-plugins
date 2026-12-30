@@ -225,19 +225,20 @@ Present options via `AskUserQuestion`:
 
 Transition issue(s) to "In Progress" (Tier 1 — auto-apply, safe transition):
 
-1. **H1 re-fetch:** Call `mcp__plugin_yellow-linear_linear__get_issue`,
-   sanitize the response immediately (discard the raw payload), and check
-   current status on the sanitized copy. If status has changed since Step 2 (e.g., moved to "In
-   Review" or "Done" by another team member), report the new status and skip.
-2. If the issue is already In Progress, skip silently.
-3. Take the team's statuses from the sanitized Step 2 list. If that call failed,
+1. Take the team's statuses from the sanitized Step 2 list. If that call failed,
    make it again and sanitize the response. Status names are remote text.
-4. The team's In Progress status is the one of `type` `started` that is named
+2. The team's In Progress status is the one of `type` `started` that is named
    "In Progress". If none is, ask via `AskUserQuestion` which `started` status
    means active work. Never guess it from the names: "QA" is not active work.
-   Pass only its `id` to `save_issue`.
+   Without a clear answer, skip the status update.
+3. **H1 re-fetch**, after any question and right before the write: Call
+   `mcp__plugin_yellow-linear_linear__get_issue`, sanitize the response
+   immediately (discard the raw payload), and check the sanitized copy. If the
+   status or the team changed since Step 2 (e.g., moved to "In Review" or "Done"
+   by another team member), report the new status and skip.
+4. If the issue already has the chosen status, skip silently.
 5. Call `mcp__plugin_yellow-linear_linear__save_issue` for each issue, passing
-   the issue `id` and the new status `id` as `state`.
+   the issue `id` and only the `id` of the chosen status as `state`.
 6. Report "Updated <ISSUE-ID> to <status>." with the name of the status set.
 
 ### Step 7: Invoke Selected Command
