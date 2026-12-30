@@ -217,7 +217,8 @@ the reference.
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
   apply. One save at a time holds `docs/solutions/.compound-lock`
-- `flow-work-resume.js` — read-only evidence for `/flow:work`. Git parses
+- `flow-work-resume.js` — read-only evidence for `/flow:work`. The reader
+  ignores local replacement refs and trailer aliases. Git parses stored
   `Flow-Work-Step` trailers with colon and configured separators. When a
   separator splits the key, the helper normalizes legacy delimiters in
   memory and asks Git to parse each affected message as a whole.

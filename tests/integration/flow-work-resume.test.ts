@@ -69,12 +69,14 @@ function amend(message: string, file: string): void {
 // Run the CLI with PATH limited to `bin` (stubs plus a real git link).
 function cli(
   args: string[],
-  repoUrl = 'https://github.com/owner/repo'
+  repoUrl = 'https://github.com/owner/repo',
+  extraEnv: Record<string, string> = {}
 ): Record<string, unknown> {
   const out = execFileSync(process.execPath, [LIB, ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: {
+      ...extraEnv,
       PATH: bin,
       HOME: tmp,
       GH_FIXTURE: join(tmp, 'gh.json'),
@@ -586,6 +588,267 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
   });
 
+  it.each([':', 'W%'])(
+    'reads stored steps when an earlier commit is replaced under separators %s',
+    (separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separators]);
+      commit(`feat: first\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+      const first = head('HEAD');
+      commit(`feat: second\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+      const tip = head('HEAD');
+      const other = sh('git', [
+        'commit-tree',
+        'HEAD^{tree}',
+        '-p',
+        'main',
+        '-m',
+        `feat: different\n\nFlow-Work-Step: ${PLAN}#3`,
+      ]).trim();
+      sh('git', ['replace', first, other]);
+      expect(sh('git', ['show', '-s', '--format=%B', first])).toContain(
+        `${PLAN}#3`
+      );
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: [1, 2],
+      });
+      expect(head('HEAD')).toBe(tip);
+      expect(head('refs/replace/' + first)).toBe(other);
+    }
+  );
+
+  it.each([
+    [':', 'flow-work-step', 'Flow-Work-Step: '],
+    [':', 'fws', 'Flow-Work-Step'],
+    [':', 'other', 'Other: '],
+    ['W%', 'flow-work-step', 'Flow-Work-Step% '],
+    ['W%', 'fws', 'Flow-Work-Step'],
+    ['W%', 'other', 'Other: '],
+  ])(
+    'reads literal steps with separators %s and configured output keys trailer.%s.key=%j',
+    (separators, alias, key) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      const setting = `trailer.${alias}.key`;
+      sh('git', ['config', 'trailer.separators', separators]);
+      sh('git', ['config', setting, key]);
+      const second = separators === ':' ? 'Flow-Work-Step:' : 'flow-work-stepW';
+      commit(
+        `feat: work\n\nFlow-Work-Step: ${PLAN}#1\nfws: ${PLAN}#3\n${second} ${PLAN}#2`,
+        'a.txt'
+      );
+      commit(`feat: unrelated\n\nfws: ${PLAN}#4`, 'b.txt');
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: [1, 2],
+      });
+      expect(sh('git', ['config', '--get', setting])).toBe(key + '\n');
+    }
+  );
+
+  it('ignores aliases from inherited, global and common Git configuration', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.fws.key', 'Flow-Work-Step']);
+    writeFileSync(
+      join(tmp, '.gitconfig'),
+      '[trailer "extra"]\nkey = Flow-Work-Step\n'
+    );
+    commit(
+      `feat: work\n\nFlow-Work-Step: ${PLAN}#1\nfws: ${PLAN}#2\nextra: ${PLAN}#3\nalt: ${PLAN}#4`,
+      'a.txt'
+    );
+    const result = cli(['committed-steps', '--plan', PLAN], undefined, {
+      GIT_COMMON_DIR: join(repo, '.git'),
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'trailer.alt.key',
+      GIT_CONFIG_VALUE_0: 'Flow-Work-Step',
+    });
+    expect(result).toMatchObject({ status: 'OK', steps: [1] });
+  });
+
+  it.each([':', 'W%'])(
+    'recognizes configured trailer names in mixed paragraphs with separators %s',
+    (separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separators]);
+      sh('git', ['config', 'trailer.link.key', 'Refs: ']);
+      const args = ['committed-steps', '--plan', PLAN];
+      const step = separators === ':' ? 'Flow-Work-Step:' : 'flow-work-stepW';
+      commit(`feat: task\n\n${step} ${PLAN}#1\nRefs: issue\nMore detail.`, 'a');
+      commit(`feat: task\n\n${step} ${PLAN}#2\nlink: issue\nMore detail.`, 'b');
+      commit(
+        `feat: prose\n\n${step} ${PLAN}#3\nOther: issue\nMore detail.`,
+        'c'
+      );
+      expect(cli(args)).toMatchObject({ status: 'OK', steps: [1, 2] });
+    }
+  );
+
+  it('preserves a configured legacy trailer with a colon inside its value', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    sh('git', ['config', 'trailer.link.key', 'Refs']);
+    for (const [index, key] of ['Refs', 'link', 'Other'].entries()) {
+      commit(
+        `feat: task\n\nflow-work-step: ${PLAN}#${index + 1}\n${key}Wissue:42\nMore detail.`,
+        `file-${index}`
+      );
+    }
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    const native = sh('git', ['-c', 'trailer.separators=:W%', 'log', format]);
+    expect(native.trim().split(/\n+/)).toEqual([`${PLAN}#2`, `${PLAN}#1`]);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
+  it('recognizes the output key of an empty trailer subsection', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer..key', 'Refs']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a');
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#2\nRefs: issue\nMore detail.`,
+      'b'
+    );
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
+  it('keeps literal keys in mixed trailer blocks without invoking configured helpers', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#1\nfws: ${PLAN}#2\nRefs: issue\nMore detail.`,
+      'a'
+    );
+    sh('git', ['config', 'trailer.refs.key', 'Refs']);
+    sh('git', ['config', 'trailer.flow-work-step.key', 'Other']);
+    sh('git', ['config', 'trailer.fws.key', 'Flow-Work-Step']);
+    sh('git', ['config', 'trailer.refs.cmd', 'echo ran > helper-ran']);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+    expect(existsSync(join(repo, 'helper-ran'))).toBe(false);
+  });
+
+  it.each([
+    ['ISO-8859-1', '§'],
+    ['ISO-8859-1', '\ufffd'],
+    ['UTF-16LE', '§'],
+  ])(
+    'keeps step evidence under log encoding %s and marker %s',
+    (encoding, marker) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'commit.cleanup', 'verbatim']);
+      sh('git', ['config', 'core.commentString', marker]);
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1\n§ retained`, 'a');
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#2`, 'b');
+      const args = ['committed-steps', '--plan', PLAN];
+      // Git before 2.45 ignores commentString. Preserve this Git's answer
+      // even when the log would recode § into an invalid UTF-8 byte.
+      const native = cli(args);
+      expect(native.status).toBe('OK');
+      expect(native.steps).toContain(2);
+      if (marker === '\ufffd') expect(native.steps).toEqual([2]);
+      sh('git', ['config', 'i18n.logOutputEncoding', encoding]);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      expect(cli(args)).toEqual(native);
+      expect(sh('git', ['config', 'i18n.logOutputEncoding']).trim()).toBe(
+        encoding
+      );
+    }
+  );
+
+  it('distinguishes a literal U+FFFD comment marker from invalid UTF-8', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', '\ufffd']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1\n\ufffd retained`, 'a');
+    const args = ['committed-steps', '--plan', PLAN];
+    const native = cli(args);
+    expect(native.status).toBe('OK');
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toEqual(native);
+    interceptGit('^core', "printf 'core.commentstring\\n\\377\\000'; exit 0");
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('keeps the Git comment marker when a trailer alias forces isolated parsing', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentChar', ';']);
+    const args = ['committed-steps', '--plan', PLAN];
+    for (const [step, marker] of [';', '//', '#'].entries()) {
+      commit(
+        `feat: task\n\nFlow-Work-Step: ${PLAN}#${step + 1}\n${marker} retained comment`,
+        `file-${step}`
+      );
+    }
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+
+    // Git before 2.45 ignores commentString. Compare with this Git's
+    // native trailer scan, including a later override in either direction.
+    for (const [key, value] of [
+      ['core.commentString', '//'],
+      ['core.commentChar', ';'],
+    ] as const) {
+      sh('git', ['config', '--unset', 'trailer.other.key']);
+      sh('git', ['config', '--add', key, value]);
+      const native = cli(args);
+      expect(native.status).toBe('OK');
+      expect(native.steps).toHaveLength(1);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', 'trailer.separators', 'W%']);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', '--unset', 'trailer.separators']);
+    }
+  });
+
+  it.each(['exit 128', 'echo unreadable >&2; exit 1', 'echo partial; exit 0'])(
+    'returns no steps when reading the comment marker fails with %s',
+    (action) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+      interceptGit('^core', action);
+      const result = cli(['committed-steps', '--plan', PLAN]);
+      expect(result.status).toBe('ERROR');
+      expect(result.steps).toBeUndefined();
+    }
+  );
+
+  it('stops if the trailer alias configuration cannot be read', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    interceptGit(' --get-regexp ', 'exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('checks the same trailer settings as git log even with GIT_CONFIG', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', '%']);
+    sh('git', ['config', 'trailer.fws.key', 'Flow-Work-Step']);
+    commit(`feat: step\n\nFlow-Work-Step% ${PLAN}#1`, 'a.txt');
+    commit(`feat: unrelated\n\nfws: ${PLAN}#2`, 'b.txt');
+    const config = join(tmp, 'alternate.config');
+    writeFileSync(config, '[trailer]\nseparators = :\n');
+    const result = cli(['committed-steps', '--plan', PLAN], undefined, {
+      GIT_CONFIG: config,
+    });
+    expect(result).toMatchObject({ status: 'OK', steps: [1] });
+  });
+
   it('retains a case-sensitive separator that does not split the trailer key', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'trailer.separators', 'O']);
@@ -682,6 +945,94 @@ describe('committed-steps (CLAUDE-384)', () => {
       );
     }
   );
+
+  it('keeps the active Git comment marker out of delimiter normalization', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', 'NoteW']);
+    sh('git', ['config', 'trailer.refs.key', 'Refs']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    for (const [index, token] of ['NoteW', 'NoteworthyW'].entries()) {
+      commit(
+        `feat: example\n\nflow-work-step: ${PLAN}#${index + 1}\nRefs: issue\n` +
+          'More prose.\n'.repeat(7) +
+          `${token} retained`,
+        `file-${index}`
+      );
+    }
+    // Lowercase step keys let Git parse both delimiters directly. Before
+    // Git 2.45, NoteW is a trailer because commentString is ignored.
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    const native = sh('git', ['-c', 'trailer.separators=:W%', 'log', format]);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(native).toContain(`${PLAN}#2`);
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      steps: native.includes(`${PLAN}#1`) ? [1, 2] : [2],
+    });
+    sh('git', ['config', 'core.commentChar', ';']);
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1, 2] });
+  });
+
+  it.each([
+    ['flow-work-step:', 'W%'],
+    ['flow-work-step: plans/', 'W%'],
+    ['flow-work-step:', 'W% '],
+  ])(
+    'keeps a legacy trailer when normalization would create comment marker %s with %j',
+    (marker, separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'commit.cleanup', 'verbatim']);
+      sh('git', ['config', 'core.commentString', marker]);
+      sh('git', ['config', 'trailer.separators', separators]);
+      commit(
+        `feat: task\n\nflow-work-stepW ${PLAN}#1\nflow-work-step: ${PLAN}#2`,
+        'a'
+      );
+      // Older Git ignores commentString and sees the second line as a trailer.
+      const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+      const native = sh('git', [
+        '-c',
+        `trailer.separators=:${separators}`,
+        'log',
+        '-1',
+        format,
+      ]);
+      expect(native).toContain(`${PLAN}#1`);
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: native.includes(`${PLAN}#2`) ? [1, 2] : [1],
+      });
+    }
+  );
+
+  it('preserves a carriage return inside a configured Git comment marker', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', 'Mark\rNoteW']);
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#1\nMark\rNoteW retained`,
+      'a'
+    );
+    const args = ['committed-steps', '--plan', PLAN];
+    const native = cli(args);
+    expect(native.status).toBe('OK');
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toEqual(native);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    expect(cli(args)).toEqual(native);
+  });
+
+  it('stops when Git cannot identify the active comment marker', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'core.commentString', 'NoteW']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a');
+    interceptGit(' stripspace ', 'echo partial; exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
 
   it('keeps mixed trailer-like prose out of the resume result', () => {
     sh('git', ['switch', '-qc', 'feat/x']);

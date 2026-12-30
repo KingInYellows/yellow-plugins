@@ -349,7 +349,9 @@ than sourced:
   ends as `manual`. Tests: `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
-  trailer is on the branch since trunk. For a separator that splits the key,
+  trailer is on the branch since trunk. The reader disables Git replacement
+  refs and parses original trailer names even with configured aliases.
+  For a separator that splits the key,
   it normalizes legacy step delimiters in memory before Git parses the
   complete block. Local Graphite metadata can
   rule out the inferred base. The reader never runs `gt`.

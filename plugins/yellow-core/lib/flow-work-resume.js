@@ -49,6 +49,7 @@
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
+const { devNull } = require('os');
 const path = require('path');
 
 const TRAILER_KEY = 'Flow-Work-Step';
@@ -71,12 +72,14 @@ function run(cmd, args, opts = {}) {
     missing: Boolean(result.error && result.error.code === 'ENOENT'),
     status: result.status,
     stdout: result.stdout || '',
-    stderr: (result.stderr || '').trim(),
+    stderr: (result.stderr || '').toString().trim(),
   };
 }
 
-function git(args, cwd) {
-  return run('git', args, { cwd });
+function git(args, cwd, opts) {
+  // A replace ref can change an ancestor's message or parents without
+  // moving either tip. Use the original objects throughout the check.
+  return run('git', ['--no-replace-objects', ...args], { cwd, ...opts });
 }
 
 // rev-parse tries other namespaces, even for a fully qualified name. A tag
@@ -426,6 +429,7 @@ function trailerLog(range, separators, cwd) {
       `trailer.separators=${separators}`,
       'log',
       '-z',
+      '--encoding=UTF-8',
       '--no-show-signature',
       `--format=%(trailers:key=${TRAILER_KEY},valueonly,unfold,separator=%x0a)`,
       range,
@@ -437,11 +441,27 @@ function trailerLog(range, separators, cwd) {
   return { values: log.stdout.split(/[\0\n]/) };
 }
 
+function trailerConfig(args, cwd) {
+  // GIT_CONFIG redirects git config alone. Read the same settings as git log.
+  const result = git(['config', ...args], cwd, {
+    encoding: 'buffer',
+    env: { ...process.env, GIT_CONFIG: undefined },
+  });
+  try {
+    // A literal U+FFFD in a marker is valid. Detect bad bytes before
+    // decoding can turn them into the same character.
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    return { ...result, stdout: decoder.decode(result.stdout) };
+  } catch {
+    return { ok: false, stderr: 'invalid Git configuration encoding' };
+  }
+}
+
 function readTrailers({ head, base, baseOid }, cwd) {
   if (head === null) return { values: [] }; // unborn branch
   const mb = git(['merge-base', head, baseOid], cwd);
   if (!mb.ok) return { error: `no merge base between HEAD and ${base}` };
-  const separators = git(['config', '--get', 'trailer.separators'], cwd);
+  const separators = trailerConfig(['--get', 'trailer.separators'], cwd);
   if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
     return { error: 'cannot read Git trailer separators' };
   }
@@ -457,14 +477,100 @@ function scanTrailers(range, configured, cwd) {
   const usable = [...configured]
     .filter((char) => !key.includes(char.toLowerCase()))
     .join('');
-  if (usable === configured) return trailerLog(range, `:${usable}`, cwd);
+  const options = trailerOptions(cwd);
+  if (!options) return { error: 'cannot read Git trailer aliases' };
+  if (usable === configured && !options.args.length)
+    return trailerLog(range, `:${usable}`, cwd);
+  return scanStepBlocks(range, configured, usable, options, cwd);
+}
 
+function configEntries(pattern, cwd) {
+  const config = trailerConfig(['--null', '--get-regexp', pattern], cwd);
+  if (config.stderr) return null;
+  if (config.status === 1 && !config.stdout) return [];
+  if (!config.ok || !config.stdout.endsWith('\0')) return null;
+  return config.stdout.slice(0, -1).split('\0');
+}
+
+// Git recognizes mixed prose and trailers when a configured token is
+// present. Register the name and the effective output key with an inert
+// placement setting. Never replay a key rewrite or a helper command.
+function trailerOptions(cwd) {
+  const entries = configEntries(
+    '^trailer\\..*\\.(key|where|ifexists|ifmissing|cmd|command)$',
+    cwd
+  );
+  if (!entries) return null;
+  const keys = new Map();
+  for (const entry of entries) {
+    const setting = /^trailer\.(.*)\.([a-z]+)\n([\s\S]*)$/.exec(entry);
+    if (!setting) return null;
+    const name = setting[1].toLowerCase();
+    if (setting[2] === 'key') keys.set(name, setting[3]);
+    else if (!keys.has(name)) keys.set(name, '');
+  }
+  return recognitionOptions(keys);
+}
+
+function recognitionOptions(keys) {
+  const names = new Set();
+  for (const value of [...keys.keys(), ...keys.values()]) {
+    const token = /^[a-z0-9-]+/i.exec(value);
+    if (token) names.add(token[0].toLowerCase());
+  }
+  const args = [...names].flatMap((name) => [
+    '-c',
+    `trailer.${name}.where=end`,
+  ]);
+  return { names, args };
+}
+
+// Replay just the comment settings in Git's configuration order. Git
+// before 2.45 ignores commentString, while newer Git treats the names
+// as aliases. Let the same Git that reads the log choose its marker.
+function parserOptions(cwd, normalize, trailers) {
+  const entries = configEntries('^core\\.comment(char|string)$', cwd);
+  if (!entries) return null;
+  const comments = [];
+  for (const entry of entries) {
+    const setting = /^(core\.comment(?:char|string))\n([\s\S]*)$/.exec(entry);
+    if (!setting) return null;
+    comments.push('-c', `${setting[1]}=${setting[2]}`);
+  }
+  const marker =
+    normalize && comments.length ? commentMarker(comments, cwd) : '#';
+  return (
+    marker && {
+      args: [...comments, ...trailers.args],
+      marker,
+      names: trailers.names,
+    }
+  );
+}
+
+// Ask this Git to comment one blank line. Strip only the final LF, since
+// a valid marker can itself contain a carriage return or trailing spaces.
+function commentMarker(comments, cwd) {
+  const probe = isolatedGit(
+    [...comments, 'stripspace', '--comment-lines'],
+    cwd,
+    '\n'
+  );
+  if (!probe.ok || probe.stderr || !/^[^\n]+\n$/.test(probe.stdout))
+    return null;
+  return probe.stdout.slice(0, -1);
+}
+
+function scanStepBlocks(range, configured, usable, trailers, cwd) {
+  const options = parserOptions(cwd, configured !== usable, trailers);
+  if (!options) return { error: 'cannot read Git comment marker' };
   // Git decides whether a whole paragraph is a trailer block before it
   // filters keys. Two partial scans can both miss a block with mixed keys.
   const log = git(
     [
       'log',
       '-z',
+      '--encoding=UTF-8',
       '--no-show-signature',
       '--format=%B',
       '--no-notes',
@@ -481,43 +587,82 @@ function scanTrailers(range, configured, cwd) {
   const values = [];
   for (const message of log.stdout.split('\0')) {
     if (!message) continue;
-    const result = parseStepBlock(message, configured, usable, cwd);
+    const result = parseStepBlock(message, configured, usable, options, cwd);
     if (result.error) return result;
     for (const value of result.values) values.push(value);
   }
   return { values };
 }
 
+function replaceDelimiter(field, index, usable, { names, marker }) {
+  const key = field.slice(0, index);
+  // In RefsWissue:42 the colon belongs to the value when Refs is a
+  // configured token. Otherwise leave a possible colon key intact.
+  if (field.endsWith(':') && !names.has(key.trimEnd().toLowerCase()))
+    return field;
+  // A synthesized colon can turn a real trailer into a comment. Git allows
+  // a space before the colon, or the space alone if it is a separator.
+  let delimiter = ':';
+  if (marker.startsWith(key + ':'))
+    delimiter = usable.includes(' ') ? ' ' : ' :';
+  return key + delimiter + field.slice(index + 1);
+}
+
 // W splits Flow-Work-Step but can end flow-work-stepW or Reviewed-byW.
 // Translate the first configured delimiter of each key in memory. Keep
 // colon keys and still-usable step delimiters intact. Git owns paragraph
 // boundaries, continuations and the final decision to accept a trailer.
-function normalizeField(field, configured, usable) {
-  if (field.endsWith(':')) return field;
+function normalizeField(field, configured, usable, options) {
   const step = /^Flow-Work-Step[ \t]*([^ \t])/i.exec(field);
-  if (step && usable.includes(step[1])) return field;
+  if (step && (step[1] === ':' || usable.includes(step[1]))) return field;
   for (let i = 0; i < field.length; i++) {
     if (!configured.includes(field[i])) continue;
     if (!i || usable.includes(field[i])) return field;
-    return field.slice(0, i) + ':' + field.slice(i + 1);
+    return replaceDelimiter(field, i, usable, options);
   }
   return field;
 }
 
-function parseStepBlock(message, configured, usable, cwd) {
-  const input = message.replace(/^[a-z0-9-]+[ \t]*.?/gim, (field) =>
-    normalizeField(field, configured, usable)
-  );
-  const parsed = run(
-    'git',
+// Keep both the marker probe and trailer parser independent of aliases
+// from the worktree, shared Git directory, user, system or command line.
+function isolatedGit(args, cwd, input) {
+  return git(args, cwd, {
+    input,
+    stdio: 'pipe',
+    env: {
+      ...process.env,
+      GIT_DIR: devNull,
+      GIT_COMMON_DIR: devNull,
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '0',
+      GIT_CONFIG_PARAMETERS: '',
+    },
+  });
+}
+
+function parseStepBlock(message, configured, usable, options, cwd) {
+  // Git splits on LF. Neither a comment nor a CR inside its marker is
+  // the start of a trailer to normalize.
+  const input =
+    configured === usable
+      ? message
+      : message.replace(/(?<=^|\n)[a-z0-9-]+[ \t]*.?/gi, (field, offset) =>
+          message.startsWith(options.marker, offset)
+            ? field
+            : normalizeField(field, configured, usable, options)
+        );
+  const parsed = isolatedGit(
     [
+      ...options.args,
       '-c',
       `trailer.separators=:${usable}`,
       'interpret-trailers',
       '--parse',
       '--no-divider',
     ],
-    { cwd, input, stdio: 'pipe' }
+    cwd,
+    input
   );
   if (!parsed.ok || parsed.stderr)
     return { error: 'cannot parse custom step trailers' };
