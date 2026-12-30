@@ -745,17 +745,22 @@ export async function status(
     idempotencyKey !== undefined
   ) {
     // An uncertain launch keeps its key reserved. Agent status says nothing
-    // about a recorded run, so only that run releases the key. Without a
-    // usable run ID, wait for an explicit reconcile.
+    // about a recorded run, so only a known status of that run releases the
+    // key. Without a usable run ID, wait for an explicit reconcile.
+    const uncertain = localRecord?.status === 'unknown';
     const recordedRunId = localRecord?.runId;
     const reserved =
-      localRecord?.status === 'unknown' &&
-      (isRunId(recordedRunId)
-        ? run?.id !== recordedRunId
-        : run === undefined && !args.reconcile);
+      uncertain &&
+      (run?.status === 'unknown' ||
+        (isRunId(recordedRunId)
+          ? run?.id !== recordedRunId
+          : run === undefined && !args.reconcile));
     const agentStatus = reserved
       ? 'unknown'
-      : (info.status ?? localRecord?.status ?? 'unknown');
+      : ((uncertain ? run?.status : undefined) ??
+        info.status ??
+        localRecord?.status ??
+        'unknown');
     drift =
       localRecord !== undefined &&
       info.status !== undefined &&

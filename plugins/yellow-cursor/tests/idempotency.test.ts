@@ -447,10 +447,11 @@ describe('unknown-outcome marking', () => {
       metadata: {},
       status: 'finished',
     });
+    let runStatus: 'unknown' | 'running' = 'unknown';
     adapter.getRunImpl = async (id) => ({
       id,
       agentId,
-      status: 'finished',
+      status: runStatus,
       branches: [],
     });
     const read = { agentId, reconcile: true };
@@ -469,7 +470,12 @@ describe('unknown-outcome marking', () => {
     await status(deps, { ...read, runId: 'run-other' });
     expect(await record()).toMatchObject(reserved);
     await status(deps, { ...read, runId: 'run-accepted' });
-    expect(await record()).toMatchObject({ ...reserved, status: 'finished' });
+    expect(await record()).toMatchObject(reserved);
+    runStatus = 'running';
+    await status(deps, { ...read, runId: 'run-other' });
+    expect(await record()).toMatchObject(reserved);
+    await status(deps, { ...read, runId: 'run-accepted' });
+    expect(await record()).toMatchObject({ ...reserved, status: 'running' });
   });
 
   it('finds a reservation without the agent ID by its key', async () => {
