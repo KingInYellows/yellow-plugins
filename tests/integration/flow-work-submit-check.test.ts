@@ -249,6 +249,72 @@ describe('approved branch and tip', () => {
 });
 
 describe('Linear decisions and trailer placement', () => {
+  it.each([
+    ['Example: <code>', false],
+    ['<code>', false],
+    ['Example: <CODE title="a > b">', false],
+    ['Example: <code class=test>', false],
+    ['Example: <code>`</code>`', false],
+    ['Example: <code><!-- </code> -->', false],
+    ['Example: <code><span title="</code>">sample</span>', false],
+    ['Example: <code><pre>sample</code></pre>', false],
+    ['Example: <code>\n\n~~~\n</code>\n~~~', false],
+    ['- <code>a</code>: adds b\n\nExample: <code>', false],
+    // An unclosed fence after a list item starts at the top level.
+    ['- <code>a</code>: adds b\n```', false],
+    ['[<code>](url)', false],
+    ['\\[docs](url "<code>")', false],
+    // A title can quote a closer. A real closing tag after the link counts.
+    ['Example: <code> see [docs](https://example.org "</code>")', false],
+    ["Example: <code> see [docs](url 'start\n</CODE > end')", false],
+    ['Example: <pre> see [docs](url (</pre>))', false],
+    ['Example: <code>\n\n[ref]: /url "</code>"', false],
+    ['Example: <code> see [docs](url "</code>")</code>', true],
+    ['Example: <code> see [docs](url) sample</code> [more](url)', true],
+    // Image descriptions are alt text, even with nested brackets.
+    ['Example: <code> ![</code>](icon.png)', false],
+    ['Example: <pre> ![sample </pre>](icon.png "</pre>")', false],
+    ['Example: <code> ![start\n</code>](icon.png)', false],
+    ['Example: <code> ![[x](url) </code>](icon.png)', false],
+    ['Example: <code> ![`]` </code>](icon.png)', false],
+    ['[icon]: /url\n\nExample: <code> ![</code>][icon]', false],
+    ['Example: <code> ![</code>](icon.png)</code>', true],
+    ['Example: <code> [</code>](url)', true],
+    // An empty bullet leaves the following definition active. The inner
+    // link prevents the outer title from hiding the opening pre tag.
+    ['-\n[ref]: /u\n\n[outer [ref]](url "<pre>")\n', false],
+    ['-\n\n[ref]: /u\n\n[outer [ref]](url "<pre>")\n', false],
+    // GitHub GFM keeps the lazy continuation inside the nested quote.
+    ['> > a\n    ~~~\n    <code>\n    ~~~\n', false],
+    ['> > a\n\n    ~~~\n    <code>\n    ~~~\n', true],
+    ['Example: <code>sample</code>', true],
+    ['Example: <CODE>sample\n</code >', true],
+    ['Example: <code>one\n\ntwo</code>', true],
+    ['- <code>a</code>: adds b\n- <code>b</code>: adds c', true],
+    ['- <code>a</code>: adds b\n```\nsample\n```', true],
+    ['<pre><code>sample</code></pre>', true],
+    ['Example: \\<code>', true],
+    ['Example: `<code>`', true],
+    ['Example: <!-- <code> -->', true],
+    ['Example: <codepoint>', true],
+    ['~~~\n<code>\n~~~', true],
+    ['    <code>', true],
+    // These render with the directive visible. The scanner does not
+    // resolve links or containers, so an unclosed tag there also stops.
+    ['[docs](https://example.org "<code>")', false],
+    ['![<code>](icon.png)', false],
+    ['> ~~~\n> <code>\n> ~~~', false],
+  ])('checks for an open HTML code example after %s', (example, visible) => {
+    const message = `fix: login\n\n${example}\nCloses ENG-123`;
+    const expected = visible ? OK : { status: 'STOP', reason: 'linear-line' };
+    git('commit', '-q', '--allow-empty', '-m', message);
+    tip = git('rev-parse', 'HEAD');
+    expect(check(args('draft', 'closes', 'ENG-123'), message)).toEqual(
+      expected
+    );
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(expected);
+  });
+
   it('checks explicit omission even on an uppercase ID branch', () => {
     expect(check(args('draft', 'none'), 'fix: edit').status).toBe('OK');
     expect(check(args('draft', 'none'), LINK).status).toBe('STOP');

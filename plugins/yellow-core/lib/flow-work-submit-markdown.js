@@ -34,12 +34,80 @@ function lastCodeRuns(text) {
   return last;
 }
 
+// Only a complete inline link overrides a shortcut reference. Inspect the
+// original text before stripping markup that may be part of the destination.
+function bareDestination(text, start) {
+  const token = /\\[()\\]|[^\p{Cc} ()\\]+|[()\\]/uy;
+  token.lastIndex = start;
+  let depth = 0;
+  let part;
+  while ((part = token.exec(text))) {
+    if (part[0] === ')' && !depth) return start;
+    if (part[0] === ')') depth--;
+    if (part[0] === '(' && ++depth > 32) return -1;
+    start = token.lastIndex;
+  }
+  return depth ? -1 : start;
+}
+
+function inlineLinkEnd(text, start) {
+  const space = /[ \t]*\n?[ \t]*/y;
+  space.lastIndex = start;
+  space.test(text);
+  let end = space.lastIndex;
+  if (text[end] === '<') {
+    const angle = /<(?:[^<>\\\n]|\\[^\n])*>/y;
+    angle.lastIndex = end;
+    if (!angle.test(text)) return 0;
+    end = angle.lastIndex;
+  } else end = bareDestination(text, end);
+  if (end < 0) return 0;
+  // A title needs whitespace after the destination and a matching closer.
+  const close =
+    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
+  close.lastIndex = end;
+  return close.test(text) ? close.lastIndex : 0;
+}
+
+// A title can contain a literal closing tag. Keep counting openers because
+// an inner reference may invalidate the outer link. For a definition or an
+// uncertain destination, do not trust closers in the rest of this paragraph.
+function linkClosers(text) {
+  const offsets = new Set();
+  if (!text.includes('</')) return offsets;
+  function remember(start, end) {
+    for (const close of text.slice(start, end).matchAll(/<\//g))
+      offsets.add(start + close.index);
+  }
+
+  // Image descriptions render as alt text. Nested links and code spans
+  // can contain ']', so only the last bracket is a safe outer bound.
+  const image = text.indexOf('![');
+  const lastBracket = text.lastIndexOf(']');
+  if (image >= 0 && lastBracket > image) remember(image, lastBracket);
+
+  const marker = /\][(:]/g;
+  let match;
+  while ((match = marker.exec(text))) {
+    const start = marker.lastIndex;
+    const end =
+      (match[0] === '](' && inlineLinkEnd(text, start)) || text.length;
+    remember(start, end);
+    marker.lastIndex = end;
+  }
+  return offsets;
+}
+
 // Skip only closed inline spans. An unmatched run is literal text.
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
 function scanCommentsAndExamples(text, state) {
   const tokens = state
     ? /\\[\\`<]|`+|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
     : /<!--/g;
+  return scanTokens(text, state, tokens, state && linkClosers(text));
+}
+
+function scanTokens(text, state, tokens, literal) {
   const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
@@ -50,7 +118,7 @@ function scanCommentsAndExamples(text, state) {
       tokens.lastIndex = close + 3;
     } else if (value[0] === '`' && last.get(value.length) > token.index) {
       tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
-    } else if (value[0] === '<') {
+    } else if (value[0] === '<' && !literal.has(token.index)) {
       exampleTag(state.nested, value);
     }
   }
@@ -138,11 +206,13 @@ function rawStart(line, paragraph) {
 // hide the directive, even across a blank line. Consume whole tags so a
 // quoted attribute or a closed comment cannot open or close the example.
 function exampleTag(stack, token) {
-  const tag = token.toLowerCase();
+  const tag = token.toLowerCase().replace(/^<\/code[ \t\n]+>$/, '</code>');
   const end = stack.at(-1);
   if (end === tag) stack.pop();
-  else if (!end || end === '</pre>') {
-    const close = htmlTerminator(tag);
+  else if (!end || end === '</pre>' || end === '</code>') {
+    const close = /^<code(?:[ \t\n].*|\/?)>$/s.test(tag)
+      ? '</code>'
+      : htmlTerminator(tag);
     if (close) stack.push(close);
   }
 }
@@ -306,4 +376,4 @@ function hiddenByExample(lines) {
   return Boolean(state.fence || state.html || state.nested.length);
 }
 
-module.exports = { blank, crossesBlock, hiddenByExample };
+module.exports = { blank, crossesBlock, hiddenByExample, inlineLinkEnd };
