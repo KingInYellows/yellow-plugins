@@ -29,8 +29,9 @@ record() { # record <installed_plugins entries as JSON>
   printf '{"version":2,"plugins":%s}' "$1" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 }
 
-row() { # row <version> [marketplace] [extra fields]
-  printf '{"scope":"user","installPath":"%s/%s/yellow-review/%s"%s}' "$CACHE" "${2:-market}" "$1" "${3:-}"
+row() { # row <version> [marketplace] [scope] [project path]
+  jq -cn --arg dir "$CACHE/${2:-market}/yellow-review/$1" --arg scope "${3:-user}" --arg project "${4:-}" \
+    '{scope:$scope,installPath:$dir} + (if $project == "" then {} else {projectPath:$project} end)'
 }
 
 check() { # check <status> [versions]
@@ -70,11 +71,32 @@ check() { # check <status> [versions]
 @test "a project install wins inside its project only" {
   cached 3.13.0
   cached 4.2.0
-  project="$(row 3.13.0 market ",\"projectPath\":\"$TMP/project\"" | sed 's/"user"/"project"/')"
+  project="$(row 3.13.0 market project "$TMP/project")"
   record "{\"yellow-review@market\":[$(row 4.2.0),$project]}"
   check unsupported 3.13.0
   cd "$TMP"
   check supported 4.2.0
+}
+
+@test "installs for other projects alone cannot establish support" {
+  cached 4.2.0
+  project="$(row 4.2.0 market project "$TMP/project-other")"
+  record "{\"yellow-review@market\":[$project]}"
+  check unknown
+}
+
+@test "the innermost project wins, then local scope wins a tie" {
+  cached 3.13.0
+  cached 4.2.0
+  outer="$(row 3.13.0 market local "$TMP/project")"
+  inner="$(row 4.2.0 market project "$TMP/project/inner")"
+  override="$(row 3.13.0 market local "$TMP/project/inner")"
+  mkdir -p inner/src
+  cd inner/src
+  record "{\"yellow-review@market\":[$outer,$inner]}"
+  check supported 4.2.0
+  record "{\"yellow-review@market\":[$inner,$override]}"
+  check unsupported 3.13.0
 }
 
 @test "every marketplace copy must support the flag" {
@@ -132,6 +154,7 @@ check() { # check <status> [versions]
   phase="$(awk '/^## Phase 5/ {p=1; next} /^## / {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
   [[ "$phase" == *'lib/review-report-only.js"'*'only when `status` is `supported`'*'`<PR#> --report-only`'* ]]
   [[ "$phase" == *'Never call `/review:pr` without `--report-only`'* ]]
+  [[ "$phase" == *'Skill tool with `skill: "yellow-review:review:review-pr"`'* ]]
   [[ "$phase" != *'only the PR number'* ]]
   [[ "$phase" == *"doesn't tell you to read \`references/review-pr/report-only.md\`, follow none of it"* ]]
   for word in missing unsupported unknown; do [[ "$phase" == *"**\`$word\`"* ]]; done
