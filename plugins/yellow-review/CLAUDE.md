@@ -142,8 +142,8 @@ user-invocable.
 ### Workflows (1)
 
 `workflows/review-gate.js` runs as `/yellow-review:review-gate` (Claude Code
-2.1.316 loads `workflows/` without a manifest field; `claude-code-action`'s
-2.1.293 is unchecked, so the CI job installs 2.1.316 itself). It is the Hunt →
+2.1.358 loads `workflows/` without a manifest field; `claude-code-action`'s
+2.1.293 is unchecked, so the CI job installs 2.1.358 itself). It is the Hunt →
 Vote → Rank core of the risk-tiered pipeline: one persona agent per
 `args.include` name, a plain-code dedup barrier (a P2 correctness, security or
 reliability finding that three or more reviewers raise near one line is raised
