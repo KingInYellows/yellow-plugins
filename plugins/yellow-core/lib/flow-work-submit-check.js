@@ -10,6 +10,7 @@ const {
   blank,
   crossesBlock,
   hiddenByExample,
+  inlineLinkEnd,
 } = require('./flow-work-submit-markdown');
 
 const LIMIT = 1024 * 1024;
@@ -132,47 +133,15 @@ function stripTags(text, space) {
   );
 }
 
-// Only a complete inline link overrides a shortcut reference. Inspect the
-// original text before stripping markup that may be part of the destination.
-function bareDestination(text, start) {
-  const token = /\\[()\\]|[^\p{Cc} ()\\]+|[()\\]/uy;
-  token.lastIndex = start;
-  let depth = 0;
-  let part;
-  while ((part = token.exec(text))) {
-    if (part[0] === ')' && !depth) return start;
-    if (part[0] === ')') depth--;
-    if (part[0] === '(' && ++depth > 32) return -1;
-    start = token.lastIndex;
-  }
-  return depth ? -1 : start;
-}
-
-function inlineLink(text, start) {
-  const space = /[ \t]*\n?[ \t]*/y;
-  space.lastIndex = start;
-  space.test(text);
-  let end = space.lastIndex;
-  if (text[end] === '<') {
-    const angle = /<(?:[^<>\\\n]|\\[^\n])*>/y;
-    angle.lastIndex = end;
-    if (!angle.test(text)) return false;
-    end = angle.lastIndex;
-  } else end = bareDestination(text, end);
-  if (end < 0) return false;
-  // A title needs whitespace after the destination and a matching closer.
-  const close =
-    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
-  close.lastIndex = end;
-  return close.test(text) && !crossesBlock(text, start, close.lastIndex);
-}
-
 // A block can end a paragraph in the middle of a title or label. Check
 // before stripping '>', '*' and tags that can mark the start of that block.
 function preserveShortcuts(text) {
   const label = new RegExp(LABEL, 'y');
   return text.replace(/\](?=[[(])/g, (mark, at) => {
-    if (text[at + 1] === '(') return inlineLink(text, at + 2) ? mark : '] ';
+    if (text[at + 1] === '(') {
+      const end = inlineLinkEnd(text, at + 2);
+      return end && !crossesBlock(text, at + 2, end) ? mark : '] ';
+    }
     label.lastIndex = at + 1;
     return label.test(text) && crossesBlock(text, at + 1, label.lastIndex)
       ? '] '

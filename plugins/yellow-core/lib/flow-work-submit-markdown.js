@@ -34,12 +34,70 @@ function lastCodeRuns(text) {
   return last;
 }
 
+// Only a complete inline link overrides a shortcut reference. Inspect the
+// original text before stripping markup that may be part of the destination.
+function bareDestination(text, start) {
+  const token = /\\[()\\]|[^\p{Cc} ()\\]+|[()\\]/uy;
+  token.lastIndex = start;
+  let depth = 0;
+  let part;
+  while ((part = token.exec(text))) {
+    if (part[0] === ')' && !depth) return start;
+    if (part[0] === ')') depth--;
+    if (part[0] === '(' && ++depth > 32) return -1;
+    start = token.lastIndex;
+  }
+  return depth ? -1 : start;
+}
+
+function inlineLinkEnd(text, start) {
+  const space = /[ \t]*\n?[ \t]*/y;
+  space.lastIndex = start;
+  space.test(text);
+  let end = space.lastIndex;
+  if (text[end] === '<') {
+    const angle = /<(?:[^<>\\\n]|\\[^\n])*>/y;
+    angle.lastIndex = end;
+    if (!angle.test(text)) return 0;
+    end = angle.lastIndex;
+  } else end = bareDestination(text, end);
+  if (end < 0) return 0;
+  // A title needs whitespace after the destination and a matching closer.
+  const close =
+    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
+  close.lastIndex = end;
+  return close.test(text) ? close.lastIndex : 0;
+}
+
+// A title can contain a literal closing tag. Keep counting openers because
+// an inner reference may invalidate the outer link. For a definition or an
+// uncertain destination, do not trust closers in the rest of this paragraph.
+function linkClosers(text) {
+  const offsets = new Set();
+  if (!text.includes('</')) return offsets;
+  const marker = /\][(:]/g;
+  let match;
+  while ((match = marker.exec(text))) {
+    const start = marker.lastIndex;
+    const end =
+      (match[0] === '](' && inlineLinkEnd(text, start)) || text.length;
+    for (const close of text.slice(start, end).matchAll(/<\//g))
+      offsets.add(start + close.index);
+    marker.lastIndex = end;
+  }
+  return offsets;
+}
+
 // Skip only closed inline spans. An unmatched run is literal text.
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
 function scanCommentsAndExamples(text, state) {
   const tokens = state
     ? /\\[\\`<]|`+|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
     : /<!--/g;
+  return scanTokens(text, state, tokens, state && linkClosers(text));
+}
+
+function scanTokens(text, state, tokens, literal) {
   const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
@@ -50,7 +108,7 @@ function scanCommentsAndExamples(text, state) {
       tokens.lastIndex = close + 3;
     } else if (value[0] === '`' && last.get(value.length) > token.index) {
       tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
-    } else if (value[0] === '<') {
+    } else if (value[0] === '<' && !literal.has(token.index)) {
       exampleTag(state.nested, value);
     }
   }
@@ -308,4 +366,4 @@ function hiddenByExample(lines) {
   return Boolean(state.fence || state.html || state.nested.length);
 }
 
-module.exports = { blank, crossesBlock, hiddenByExample };
+module.exports = { blank, crossesBlock, hiddenByExample, inlineLinkEnd };

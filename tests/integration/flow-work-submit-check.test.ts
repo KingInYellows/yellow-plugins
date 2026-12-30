@@ -264,6 +264,20 @@ describe('Linear decisions and trailer placement', () => {
     ['- <code>a</code>: adds b\n```', false],
     ['[<code>](url)', false],
     ['\\[docs](url "<code>")', false],
+    // A title can quote a closer. A real closing tag after the link counts.
+    ['Example: <code> see [docs](https://example.org "</code>")', false],
+    ["Example: <code> see [docs](url 'start\n</CODE > end')", false],
+    ['Example: <pre> see [docs](url (</pre>))', false],
+    ['Example: <code>\n\n[ref]: /url "</code>"', false],
+    ['Example: <code> see [docs](url "</code>")</code>', true],
+    ['Example: <code> see [docs](url) sample</code> [more](url)', true],
+    // An empty bullet leaves the following definition active. The inner
+    // link prevents the outer title from hiding the opening pre tag.
+    ['-\n[ref]: /u\n\n[outer [ref]](url "<pre>")\n', false],
+    ['-\n\n[ref]: /u\n\n[outer [ref]](url "<pre>")\n', false],
+    // GitHub GFM keeps the lazy continuation inside the nested quote.
+    ['> > a\n    ~~~\n    <code>\n    ~~~\n', false],
+    ['> > a\n\n    ~~~\n    <code>\n    ~~~\n', true],
     ['Example: <code>sample</code>', true],
     ['Example: <CODE>sample\n</code >', true],
     ['Example: <code>one\n\ntwo</code>', true],

@@ -90,14 +90,24 @@ or `Example: <pre>`, can hide the next line. The scanner follows quoted
 attributes and code spans across lines in the same paragraph. A closing tag
 inside either one leaves the example open.
 
-The scanner does not resolve links, lists or quotes, so an opening `<code>` in a
-link title, an image description or a quoted fence stops the check even though
-the directive is visible. That is the safe direction, and a code span clears it.
-An earlier version tracked those contexts with a hand-written Markdown parser.
-Compared with a CommonMark renderer on random messages built from ordinary
-commit text, it was less accurate than this scanner: it passed an unclosed fence
-after a list item. Do not grow the scanner toward a full parser. If a stop is
-too strict in practice, use a real Markdown library instead.
+For ambiguous quote continuations, use GitHub's GFM preview. After `> > a`, four
+spaces before a fence can continue the quoted paragraph. A blank line before
+that indentation starts a separate code block. Keep the approved line outside
+both blocks.
+
+A link title such as `[docs](url "</code>")` cannot close a real example. Put
+the closing tag after the link. The check also distrusts closing tags after a
+possible reference definition or incomplete destination in the same paragraph.
+Put a real closing tag in a separate paragraph if needed.
+
+The scanner does not fully resolve links, lists or quotes. An opening `<code>`
+in a link title, an image description or a quoted fence stops the check even
+though the directive is visible. That is the safe direction, and a code span
+clears it. An earlier version tracked those contexts with a hand-written
+Markdown parser. Compared with a CommonMark renderer on random messages built
+from ordinary commit text, it was less accurate than this scanner: it passed an
+unclosed fence after a list item. Do not grow the scanner toward a full parser.
+If a stop is too strict in practice, use a real Markdown library instead.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the
