@@ -1,0 +1,23 @@
+.changeset/goal-cli-error-reporting.md
+  s_17bd1eeec7bca6::t_3d0406ff79495a 1-5
+plugins/yellow-goal/dist/cli.js
+  s_17bd1eeec7bca6::t_7ace75f0ee3b7a 362-389,432,436,439
+plugins/yellow-goal/src/cli.ts
+  s_17bd1eeec7bca6::t_c969d6ccfd0a9f 436-465,518,522,524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cfd2e97b91db36397b023871431b1dc7aec7d825",
+  "prompts": {},
+  "sessions": {
+    "s_17bd1eeec7bca6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c819-9e67-7fb2-8329-4bdf14109af5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
