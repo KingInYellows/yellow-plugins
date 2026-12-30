@@ -86,44 +86,24 @@ the line inside the example. Only the literal approved line can pass. Open
 fences, HTML comments, raw text, declarations, processing instructions and CDATA
 can hide that line. In ordinary prose, `<!--` within a closed inline code span
 does not start a comment. An example tag after prose, such as `Example: <code>`
-or `Example: <pre>`, can hide the next line. An inline `<code>` element keeps
-the directive inside the example even though Markdown continues in the same
-paragraph. The scanner follows quoted attributes and code spans across lines. A
-closing tag inside either one leaves the example open. Link titles, image
-descriptions and reference definitions can also contain literal tags. For
-example, `[docs](/guide "</code>")` cannot close an example. The same tag in the
-visible text of a link can close it. An inner link can prevent an outer link
-from rendering, which exposes the outer title as ordinary text. Resolve
-reference definitions on either side of the use before skipping a title. For a
-wrapped label or destination in a blockquote, remove the repeated quote markers
-before interpreting the link. Brackets inside an angle-bracketed URL are part of
-the URL. A deeper quote starts a new block. Within lists, count indentation from
-the current item's content column. A definition four spaces from the margin can
-belong to a nested item. Four spaces beyond that item's content column still
-mark literal code. Count each marker even when consecutive items begin on the
-same line. An ordered list interrupting prose starts at one. Later list items
-can use other numbers. For quoted code, count the four spaces after the quote
-marker and its optional space. Expand tabs to four-column stops before measuring
-indentation. Measure each line before deciding whether it continues a paragraph.
-Walk list and quote markers in order, keeping list indentation local to each
-quote. Measure each list margin at its own quote depth. A fence or raw HTML
-block can open immediately after a list marker. An unindented directive leaves a
-list or quote but stays inside a top-level open fence. A closing fence uses the
-same list indentation as its opener. A generic HTML block ends when its quote or
-list item ends. An outdented blockquote starts a separate paragraph even if the
-quote depth is unchanged. Only a valid inline tag can hide brackets inside an
-attribute. In `<foo [ref]>`, the reference can still resolve to a link. Complete
-processing instructions and uppercase declarations can contain brackets without
-creating a link. In an inline CDATA example, GitHub still resolves the
-reference. Use a code span for literal XML.
+or `Example: <pre>`, can hide the next line. The scanner follows quoted
+attributes and code spans across lines in the same paragraph. A closing tag
+inside either one leaves the example open.
 
-Inside a list or quote, remove the container markers before reading a raw
-`<pre>` block. Backticks there remain literal, even around a closing tag. In a
-standalone `<pre>` block, Markdown can resume at the first literal `</pre>` in
-an attribute. The rendered HTML still treats that text as part of the attribute.
-A wrapped attribute can even lose its closing quote when Markdown escapes the
-next line. Check the rendered tag separately and stop if the quote is unfinished
-at that boundary. Use a fenced example to remove the ambiguity.
+The scanner does not resolve links, lists or quotes, so an opening `<code>` in a
+link title, an image description or a quoted fence stops the check even though
+the directive is visible. That is the safe direction, and a code span clears it.
+An earlier version tracked those contexts with a hand-written Markdown parser.
+Compared with a CommonMark renderer on random messages built from ordinary
+commit text, it was less accurate than this scanner: it passed an unclosed fence
+after a list item. Do not grow the scanner toward a full parser. If a stop is
+too strict in practice, use a real Markdown library instead.
+
+In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
+in an attribute. The rendered HTML still treats that text as part of the
+attribute. A wrapped attribute can even lose its closing quote when Markdown
+escapes the next line. Check the rendered tag separately and stop if the quote
+is unfinished at that boundary. Use a fenced example to remove the ambiguity.
 
 A fence or a raw block such as `<pre>` can interrupt prose with an unfinished
 inline comment. A comment starting a block instead keeps fence markers literal
