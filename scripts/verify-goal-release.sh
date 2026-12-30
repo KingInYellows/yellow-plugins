@@ -50,6 +50,7 @@ if [ "$actual_sha" != "$PINNED_ENGINE_ASSET_SHA256" ]; then
 fi
 
 npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund "$asset"
+node plugins/yellow-goal/tests/release-spend-labels.mjs "$consumer/node_modules/goal-gen"
 GOAL_GEN_BIN="$consumer/node_modules/.bin/goal-gen" \
   node plugins/yellow-goal/tests/release-smoke.mjs
 GOAL_GEN_BIN="$consumer/node_modules/.bin/goal-gen" \

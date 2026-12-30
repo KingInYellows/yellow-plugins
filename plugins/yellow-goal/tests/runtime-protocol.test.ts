@@ -884,6 +884,7 @@ describe('runReal — deadline and child environment', () => {
     ['late-framing', 'timeout'],
     ['start-violation', 'signal'],
     ['violation-then-overspend', 'signal'],
+    ['late-unknown-status', 'signal'],
   ])(
     'never SIGKILLs an approved run over rejected output (%s)',
     async (mode, endedBy) => {
@@ -943,22 +944,37 @@ describe('runReal — deadline and child environment', () => {
     }
   );
 
-  it.each([
-    ['refusal', 'APPROVAL_MISSING'],
-    ['refusal-odd-code', 'ODD [REDACTED]'],
-  ])('keeps the forwarded API key out of a %s', async (mode, refusalCode) => {
+  it('keeps the forwarded API key out of a refusal', async () => {
     const result = await runReal(
       realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' }),
       realInput({
         authMode: 'api-key',
-        approvalPath: path.join(scratchBase, `mode-${mode}.json`),
+        approvalPath: path.join(scratchBase, 'mode-refusal.json'),
       })
     );
     expect(result).toMatchObject({
       outcome: 'refused',
-      refusalCode,
+      refusalCode: 'APPROVAL_MISSING',
       refusalMessage: 'approval file is missing [REDACTED]',
     });
+  });
+
+  it('keeps ledger advice and withholds an unrecognized refusal code', async () => {
+    const err = await expectGoalError(
+      runReal(
+        realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' }),
+        realInput({
+          authMode: 'api-key',
+          approvalPath: path.join(scratchBase, 'mode-refusal-odd-code.json'),
+        })
+      ),
+      'GOAL_PROTOCOL_INVALID'
+    );
+    expect(err.toJson()).toMatchObject({
+      retryable: false,
+      recoveryAction: expect.stringContaining('Check the spend ledger'),
+    });
+    expect(JSON.stringify(err.toJson())).not.toContain('plain-test-key');
   });
 
   it.each(['version', 'capabilities', 'run manifest'])(
@@ -1019,6 +1035,33 @@ describe('runReal — deadline and child environment', () => {
       });
     }
   );
+
+  it('keeps a contradictory summary when cancellation follows it', async () => {
+    const controller = new AbortController();
+    const checked = expectGoalError(
+      runReal(
+        realDeps(),
+        realInput({
+          approvalPath: path.join(
+            scratchBase,
+            'mode-wait-after-invalid-summary.json'
+          ),
+          signal: controller.signal,
+        })
+      ),
+      'GOAL_PROTOCOL_INVALID'
+    );
+    await waitUntilInvoked('run');
+    controller.abort();
+    expect((await checked).toJson()).toMatchObject({
+      message: expect.stringContaining('requires a successful worker spend'),
+      eventCount: 3,
+      localCause: 'caller-cancelled',
+      engineStderr: 'RUN_CANCELLED: the run was cancelled',
+      retryable: false,
+      recoveryAction: expect.stringContaining('Check the spend ledger'),
+    });
+  });
 
   it('retains owned scratch and cancellation diagnostics until a failed kill is followed by close', async () => {
     const controller = new AbortController();

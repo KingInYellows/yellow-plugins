@@ -76,17 +76,38 @@ rejected or oversized output never SIGKILLs it. After a valid `run.start` the
 engine finishes under its own caps. Before one, it gets SIGTERM. It also gets
 SIGTERM when any spend record, even one after the rejected output, goes past the
 approved attempts or v3 budget (`src/spend-watch.ts`). An oversized or
-unparsable line that names the `run.spend` type counts as a spend of unknown
-cost. Other garbage does not stop the run. Count bytes through the newline
-before decoding UTF-8. Reading a literal em space as Latin-1 makes a blank
-`exitClass` look like a failed attempt and skips the budget check. Blank
-statuses count as unknown cost whether literal or JSON-escaped.
-SIGKILL waits 30 s after any
-SIGTERM to an approved run, Ctrl-C and the deadline included, because the
-engine gives its own process groups 5 s. The command still
-reports the protocol error, never success. Errors raised after the approved
-run's process started (`onSpawned`) are never `retryable`; a run that could not
-be spawned keeps the usual advice. `engineStderr` names the
+unparsable line that names the `run.spend` type counts once as a spend of
+unknown cost, even if the field name or value uses JSON Unicode escapes.
+Keep nested spend fields, but ignore an escaped quote inside a longer key.
+Mask escape pairs before discarding the prefix of an oversized line.
+Other garbage does not stop the run. SIGKILL waits 30 s after any SIGTERM
+to an approved run, Ctrl-C and the deadline included, because the engine gives
+its own process groups 5 s.
+
+Count bytes through the newline before decoding UTF-8. Reading a literal em
+space as Latin-1 makes a blank `exitClass` look like a failed attempt and
+skips the budget check. Both validators and the watcher use `hasSpendStatus`
+in `src/pin.ts` to recognize exact engine labels. Unknown labels count as
+unmetered. The v2 watcher limits attempts to one. Its stream has no checked
+dollar caps. A successful worker must report a cost (AGX-R12), even if
+it is zero. Only a successful worker can reach verification. The engine
+can fail before spawn or after a successful spend.
+Keep `PINNED_SPEND_EXIT_CLASSES` in `src/pin.ts` matched to the release's
+`SpendExitClass` and `AgentRunFailureClass`.
+
+Check spend agreement as soon as a summary arrives. A later cancellation
+must preserve that error. An interrupted stream without a summary still
+reports a transport failure. Finish framing before accepting a zero-event
+refusal.
+Only the codes in `RUN_REFUSALS` in `src/errors.ts` can establish a refusal.
+Recheck these against the pinned run command on each upgrade. In 0.5.0,
+both real-run paths throw `RUN_CANCELLED` before consuming approval.
+Later cancellation produces a worker failure with events. An unknown
+error or a worker or verification failure without events requires a ledger
+check. Omit an empty optional refusal ID in v2 and reject it in v3.
+Errors raised after the approved run's process started (`onSpawned`) are
+never `retryable`.
+A run that could not be spawned keeps the usual advice. `engineStderr` names the
 engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in
 `src/errors.ts`; update it with the pin). Engine-written stderr text is withheld
 from it, because no pattern recognizes every secret. Refusal and preflight
@@ -95,8 +116,9 @@ characters instead of cutting it.
 Stub runs and probes request immediate SIGKILL on rejected output.
 If a signal fails, keep the child under supervision. Preserve the first
 failure, cancellation cause, stderr tail, spend watch and scratch directory
-until close. Only after the child exits can a two-second drain limit end
-the wait for inherited pipes after failure or cancellation.
+until close. If both signals fail, supervision can outlast the deadline.
+After failure or cancellation, the two-second drain limit for inherited
+pipes can start only once the child exits.
 `runtime.runStub` applies the error precedence: transport, then a local
 cancellation/deadline with a valid terminal agreement, then incompatible/invalid
 protocol, then the engine terminal (`GOAL_RUN_*`). Results carry only the
@@ -110,9 +132,11 @@ ambient engine is needed. Do not point tests at a product clone.
 
 The blocking `Released Goal Engine Compatibility` CI job downloads the public
 GitHub Release `v0.5.0` tarball, verifies its SHA-256 before installing it into
-a temporary consumer with lifecycle scripts ignored, and verifies version, the
-v2 and v3 discovery handshakes, offline target manifest rendering, create/validate, usage errors, schema
-rejection, and incompatible identity, then `tests/release-protocol-smoke.mjs`
+a temporary consumer with lifecycle scripts ignored, then runs
+`tests/release-spend-labels.mjs` to compare spend labels and refusal codes
+with the asset's declarations as text. The job verifies version, the v2 and v3 discovery
+handshakes, offline target manifest rendering, create/validate, usage errors,
+schema rejection and incompatible identity. Then `tests/release-protocol-smoke.mjs`
 drives `run-stub` through the consumer CLI against that installed asset:
 success, failed, budget-exhausted, the noninteractive DoD gate, the engine
 timeout and a consumer-forwarded SIGTERM, with failing `claude`/`codex` traps

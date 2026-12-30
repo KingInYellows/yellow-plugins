@@ -20,3 +20,28 @@ export const PINNED_ENGINE_ASSET_URL =
   'https://github.com/KingInYellows/yellow-goal/releases/download/v0.5.0/goal-gen-0.5.0.tgz';
 export const PINNED_ENGINE_ASSET_SHA256 =
   'fff0f99d1b849782ec67239377d7d5156a6dd6c05fdc9c777f6be16bef5e53ee';
+
+// Only an exact failure label exempts an attempt from the spend cap.
+// tests/release-spend-labels.mjs compares this list with the public asset.
+export const PINNED_SPEND_EXIT_CLASSES = Object.freeze([
+  'success',
+  'error-result',
+  'budget',
+  'max-turns',
+  'permission-denied',
+  'malformed-output',
+  'cost-unmetered',
+  'timeout',
+  'cancel',
+  'spawn-error',
+  'worker-not-terminated',
+  'auth-mode-mismatch',
+  'worktree-refused',
+  'mode-rejected',
+  'wall-clock',
+  'engine-error',
+]);
+
+export function hasSpendStatus(value: unknown): value is string {
+  return typeof value === 'string' && PINNED_SPEND_EXIT_CLASSES.includes(value);
+}

@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { GoalEngineError, type GoalErrorCode } from '../src/errors.js';
+import {
+  GoalEngineError,
+  RUN_REFUSAL_CODES,
+  type GoalErrorCode,
+} from '../src/errors.js';
 import {
   CAPABILITIES_SCHEMA_VERSION,
   CONSUMER_LIMITS,
@@ -1520,13 +1524,17 @@ describe('real-run stream validation', () => {
     });
   }
 
-  function spend(sequence: number): Record<string, unknown> {
+  function spend(
+    sequence: number,
+    exitClass = 'success',
+    costUsd: number | null = 0.25
+  ): Record<string, unknown> {
     return envelope(sequence, 'run.spend', {
       approvalId,
-      costUsd: 0.25,
+      costUsd,
       turns: 2,
       durationMs: 10,
-      exitClass: 'success',
+      exitClass,
     });
   }
 
@@ -1636,6 +1644,55 @@ describe('real-run stream validation', () => {
     );
   });
 
+  it('accepts a failed spend only with a worker failure', () => {
+    const failure = summary(2, 'worker-failed', {
+      reason: 'timeout',
+      evidence: {},
+    });
+    const run = acceptAll([start(), spend(1, 'timeout'), failure]);
+    expect(run.snapshot.spend?.exitClass).toBe('timeout');
+    expectGoalError(
+      () => acceptAll([start(), spend(1, 'unknown'), failure]),
+      'GOAL_PROTOCOL_INVALID'
+    );
+  });
+
+  it('distinguishes zero cost from an unmetered v2 worker', () => {
+    const result = summary(2, 'verified', { bundleDir: '/evidence/bundle' });
+    const free = acceptAll([start(), spend(1, 'success', 0), result]);
+    expect(free.snapshot.spend?.costUsd).toBe(0);
+    const failed = acceptAll([
+      start(),
+      spend(1, 'cost-unmetered', null),
+      summary(2, 'worker-failed', {
+        reason: 'cost-unmetered',
+        evidence: {},
+      }),
+    ]);
+    expect(failed.snapshot.spend?.costUsd).toBeNull();
+    expectGoalError(
+      () => acceptAll([start(), spend(1, 'success', null), result]),
+      'GOAL_PROTOCOL_INVALID'
+    );
+  });
+
+  it.each(['verified', 'verification-rejected'])(
+    'requires a successful worker spend for %s',
+    (outcome) => {
+      const result = summary(2, outcome, {
+        bundleDir: '/evidence/bundle',
+        reasons: ['mismatch'],
+      });
+      const validator = new RealRunStreamValidator();
+      validator.accept(start());
+      validator.accept(spend(1, 'timeout'));
+      expectGoalError(
+        () => validator.accept(result),
+        'GOAL_PROTOCOL_INVALID'
+      );
+    }
+  );
+
   it('requires one spend and a bundle path for verified and verification-rejected', () => {
     const verified = acceptAll([
       start(),
@@ -1673,8 +1730,13 @@ describe('real-run stream validation', () => {
 
     const missingSpend = new RealRunStreamValidator();
     missingSpend.accept(start());
-    missingSpend.accept(summary(1, 'verified', { bundleDir: '/evidence/bundle' }));
-    expectGoalError(() => missingSpend.finish(), 'GOAL_PROTOCOL_INVALID');
+    expectGoalError(
+      () =>
+        missingSpend.accept(
+          summary(1, 'verified', { bundleDir: '/evidence/bundle' })
+        ),
+      'GOAL_PROTOCOL_INVALID'
+    );
 
     const missingBundle = new RealRunStreamValidator();
     missingBundle.accept(start());
@@ -1694,6 +1756,47 @@ describe('real-run stream validation', () => {
     expectGoalError(() => early.accept(spend(0)), 'GOAL_PROTOCOL_INVALID');
   });
 
+  it.each(['v2', 'v3'] as const)(
+    'requires positive evidence for a zero-event %s refusal',
+    (protocol) => {
+      for (const code of [
+        'RUN_WORKER_FAILED',
+        'RUN_VERIFICATION_REJECTED',
+        'RUN_WORKER_FAILED\u2800',
+        'USAGE_ERROR',
+        'RUN_STDOUT_TRANSPORT_FAILED',
+        'EVIDENCE_WRITE_FAILED',
+        'APPROVAL_DECLINED',
+        'UNEXPECTED_ERROR',
+        'UNRECOGNIZED_CODE',
+      ]) {
+        expectGoalError(
+          () => validateRealRunRefusal(stderrFor(code), protocol),
+          'GOAL_PROTOCOL_INVALID'
+        );
+      }
+      expect(RUN_REFUSAL_CODES).toHaveLength(17);
+      for (const code of RUN_REFUSAL_CODES) {
+        expect(validateRealRunRefusal(stderrFor(code), protocol).code).toBe(code);
+      }
+    }
+  );
+
+  it('ignores an empty v2 refusal ID but still rejects non-string IDs', () => {
+    const error = { code: 'APPROVAL_CONSUMED', message: 'already used' };
+    const stderr = (id: unknown) =>
+      Buffer.from(
+        JSON.stringify({ error: { ...error, approvalId: id } }) + '\n'
+      );
+    expect(validateRealRunRefusal(stderr(''), 'v2')).toStrictEqual(error);
+    for (const protocol of ['v2', 'v3'] as const) {
+      expectGoalError(
+        () => validateRealRunRefusal(stderr(null), protocol),
+        'GOAL_PROTOCOL_INVALID'
+      );
+    }
+  });
+
   it('accepts a refusal with approvalId only when the error carries one', () => {
     const unread = validateRealRunRefusal(
       Buffer.from(
@@ -1703,7 +1806,8 @@ describe('real-run stream validation', () => {
             message: 'approval file is missing',
           },
         })}\n`
-      )
+      ),
+      'v2'
     );
     expect(unread.approvalId).toBeUndefined();
     expect(unread.code).toBe('APPROVAL_MISSING');
@@ -1716,7 +1820,8 @@ describe('real-run stream validation', () => {
             approvalId,
           },
         })}\n`
-      )
+      ),
+      'v2'
     );
     expect(read.approvalId).toBe(approvalId);
     expectGoalError(
@@ -1730,7 +1835,8 @@ describe('real-run stream validation', () => {
                 approvalId: '',
               },
             })}\n`
-          )
+          ),
+          'v3'
         ),
       'GOAL_PROTOCOL_INVALID'
     );
@@ -1745,7 +1851,8 @@ describe('real-run stream validation', () => {
                 bundleDir: '/evidence/bundle',
               },
             })}\n`
-          )
+          ),
+          'v2'
         ),
       'GOAL_PROTOCOL_INVALID'
     );

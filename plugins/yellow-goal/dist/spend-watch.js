@@ -9,6 +9,7 @@ exports.isOverBudget = isOverBudget;
  * record, while the engine may keep running, and spending, after it.
  */
 const node_buffer_1 = require("node:buffer");
+const pin_js_1 = require("./pin.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
@@ -28,15 +29,33 @@ function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
     return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
 /**
- * A `run.spend` type field on a raw line whose whitespace runs are single
- * spaces. Text inside another string value has escaped quotes, so it does not
- * match. A nested field does match: on a line that cannot be parsed, stopping
- * the run early is safer than missing a spend.
+ * An unreadable line can still name a spend. Match nested fields too:
+ * stopping early is safer than missing a spend. After compacting whitespace,
+ * six bytes per character cover even a fully Unicode-escaped key and value.
  */
-const SPEND_TYPE = /"type" ?: ?"run\.spend"/;
-const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
-function collapseWhitespace(line) {
-    return line.replace(/[ \t\r\n]+/g, ' ');
+const SPEND_TYPE = '"type":"run.spend"';
+const SPEND_TYPE_MAX_LENGTH = SPEND_TYPE.length * 6;
+function compactForSpendScan(line) {
+    // Mask escaped backslashes and quotes before trimming the suffix. Only
+    // an unpaired trailing backslash can escape the next chunk's first quote.
+    // Keep a placeholder so text on either side cannot form a new marker.
+    return line
+        .replace(/\\["\\]/g, '?')
+        .replace(/[ \t\r\n]+/g, ' ')
+        .replace(/ ?: ?/g, ':');
+}
+function namesSpend(line) {
+    if (line.includes(SPEND_TYPE))
+        return true;
+    if (!line.includes('\\u00'))
+        return false;
+    // Decode only marker text, never quotes, colons or backslashes. Keep the
+    // Unicode escapes in the suffix in case one crosses a chunk boundary.
+    const decoded = line.replace(/\\u00([0-7][\da-fA-F])/g, (raw, hex) => {
+        const char = String.fromCharCode(Number.parseInt(hex, 16));
+        return /[a-z.]/.test(char) ? char : raw;
+    });
+    return decoded.includes(SPEND_TYPE);
 }
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
@@ -85,9 +104,9 @@ class SpendWatch {
         if (!this.skipping && this.pending.length <= this.maxRecordBytes)
             return;
         this.skipping = true;
-        this.pending = collapseWhitespace(this.pending);
+        this.pending = compactForSpendScan(this.pending);
         // Counted at once, because the line may never end.
-        if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
+        if (!this.skippedSpend && namesSpend(this.pending)) {
             this.skippedSpend = true;
             this.readSpend(UNREADABLE_SPEND);
         }
@@ -103,7 +122,7 @@ class SpendWatch {
             record = JSON.parse(new TextDecoder().decode(bytes));
         }
         catch {
-            if (SPEND_TYPE.test(collapseWhitespace(line)))
+            if (namesSpend(compactForSpendScan(line)))
                 this.readSpend(UNREADABLE_SPEND);
             return;
         }
@@ -120,8 +139,8 @@ class SpendWatch {
         // A failed attempt ends the run, so any spend after one is unapproved.
         if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
-        // Only a readable status shows that the engine failed the attempt.
-        const hasStatus = typeof exitClass === 'string' && exitClass.trim() !== '';
+        // An unknown status counts as unmetered, even with a numeric cost.
+        const hasStatus = (0, pin_js_1.hasSpendStatus)(exitClass);
         this.attemptFailed = hasStatus && exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.
         const cost = hasStatus &&

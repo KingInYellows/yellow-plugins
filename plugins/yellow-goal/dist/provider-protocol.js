@@ -19,11 +19,12 @@ exports.validateRealRunTerminalAgreement = validateRealRunTerminalAgreement;
 /**
  * Pure Provider Protocol validators. Stub streams are the v1 run-event
  * contract with the v2 protocol id (PP-01..PP-11 plus R23). Real-run streams
- * use v2 for scratch runs and target-protocol.ts for v3. No I/O, no child_process,
- * no imports from yellow-goal source: these are consumer guards over
- * observable JSON/bytes, not a copy of the engine's schemas.
+ * use v2 for scratch runs and target-protocol.ts for v3. These guards check
+ * observable JSON and bytes using local diagnostics and the consumer pin.
+ * Keep them free of I/O, child processes and imports from the engine.
  */
 const errors_js_1 = require("./errors.js");
+const pin_js_1 = require("./pin.js");
 exports.PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1';
 exports.PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3';
 /** Stub and scratch runs stay on v2. */
@@ -866,11 +867,6 @@ class RealRunStreamValidator {
             invalid('stream ended without run.start');
         if (this.summary === undefined)
             invalid('stream ended without run.summary');
-        if (this.summary.outcome === 'worker-failed')
-            return;
-        if (this.spend === undefined) {
-            invalid(`${this.summary.outcome} outcome requires one spend event after spawn`);
-        }
     }
     validateStartPayload(payload) {
         if (!isPlainObject(payload))
@@ -920,8 +916,12 @@ class RealRunStreamValidator {
         if (!isNonNegativeSafeInteger(payload['durationMs'])) {
             invalid('run.spend durationMs must be a nonnegative safe integer');
         }
-        if (!isNonEmptyString(payload['exitClass'])) {
-            invalid('run.spend exitClass must be a nonempty string');
+        if (!(0, pin_js_1.hasSpendStatus)(payload['exitClass'])) {
+            invalid('unrecognized run.spend exitClass');
+        }
+        // The real executor fails an unmetered worker (AGX-R12).
+        if (payload['exitClass'] === 'success' && costUsd === null) {
+            invalid('successful run.spend requires a reported cost');
         }
         if (hasBundleField(payload)) {
             invalid('run.spend must not carry a bundle path');
@@ -933,6 +933,16 @@ class RealRunStreamValidator {
             durationMs: payload['durationMs'],
             exitClass: payload['exitClass'],
         };
+    }
+    // Check a complete summary as it arrives. Waiting for close can mask a
+    // contradiction as an interrupted stream if the caller cancels meanwhile.
+    requireSuccessfulSpend(outcome) {
+        if (this.spend === undefined) {
+            invalid(`${outcome} outcome requires one spend event after spawn`);
+        }
+        if (this.spend.exitClass !== 'success') {
+            invalid(`${outcome} requires a successful worker spend`);
+        }
     }
     validateSummaryPayload(payload) {
         if (!isPlainObject(payload)) {
@@ -956,6 +966,7 @@ class RealRunStreamValidator {
             invalid('bundle path must be carried as bundleDir');
         }
         const bundleDir = payload['bundleDir'];
+        // The engine can fail before spawn or after a successful worker.
         if (outcome === 'worker-failed') {
             if (bundleDir !== undefined) {
                 invalid('worker-failed outcome must not carry a bundle path');
@@ -973,6 +984,7 @@ class RealRunStreamValidator {
                 reason: payload['reason'],
             };
         }
+        this.requireSuccessfulSpend(outcome);
         if (!isNonEmptyString(bundleDir)) {
             invalid(`${outcome} outcome requires a bundle path`);
         }
@@ -992,12 +1004,20 @@ class RealRunStreamValidator {
     }
 }
 exports.RealRunStreamValidator = RealRunStreamValidator;
+function refusalApprovalId(value, protocol) {
+    if (value === undefined || (protocol === 'v2' && value === ''))
+        return undefined;
+    if (!isNonEmptyString(value)) {
+        invalid('refusal approvalId must be a nonempty string when present');
+    }
+    return value;
+}
 /**
  * A refusal is one structured stderr error and no stdout events. `approvalId`
- * is present only when the engine read a valid approval (R6); both shapes
- * are accepted. A bundle path on the error is rejected.
+ * is present only when the engine read a valid approval (R6). Ignore an
+ * empty optional v2 ID. A terminal outcome requires a stream on both protocols.
  */
-function validateRealRunRefusal(stderr) {
+function validateRealRunRefusal(stderr, protocol) {
     const parsed = parseSingleJsonObject(stderr, 'stderr', exports.CONSUMER_LIMITS.maxStderrBytes);
     const errorField = parsed['error'];
     if (!isPlainObject(errorField)) {
@@ -1011,13 +1031,13 @@ function validateRealRunRefusal(stderr) {
     if (hasBundleField(errorField)) {
         invalid('refusal must not carry a bundle path');
     }
-    const approvalId = errorField['approvalId'];
-    if (approvalId === undefined)
-        return { code, message };
-    if (!isNonEmptyString(approvalId)) {
-        invalid('refusal approvalId must be a nonempty string when present');
+    if (!errors_js_1.RUN_REFUSAL_CODES.includes(code)) {
+        invalid('engine error without events does not establish a run refusal');
     }
-    return { code, message, approvalId };
+    const approvalId = refusalApprovalId(errorField['approvalId'], protocol);
+    return approvalId === undefined
+        ? { code, message }
+        : { code, message, approvalId };
 }
 /** Exit and stderr must agree with the terminal outcome. Spend is not here. */
 function validateRealRunTerminalAgreement(input) {

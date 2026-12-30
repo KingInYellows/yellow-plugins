@@ -1382,8 +1382,11 @@ child process and never imports it. Containment assumptions:
   closed.
 - **Bounds**: stdout/stderr are byte-bounded before buffering, the JSON Lines
   stream is validated incrementally, one absolute deadline and AbortSignal span
-  all phases, cancellation is SIGTERM then SIGKILL after 5 s, and results carry
-  the validated result and bounded diagnostics. Approved operations also
+  all phases, and cancellation sends SIGTERM before escalating to SIGKILL
+  after 30 s for approved runs or 5 s for probes and stubs. An unrecognized
+  target-bound spend status counts as unmetered even after an earlier
+  protocol error. A partial event or missing terminal stream cannot establish
+  that an approval went unused. Approved operations also
   return the engine manifest, which may include sensitive prompt text.
 - **Diagnostics**: the bridge checks unexpected process errors for known
   credential shapes and credential values from the parent and child environments.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { hasSpendStatus } from '../src/pin.js';
 import { SpendWatch } from '../src/spend-watch.js';
 
 const approved = {
@@ -25,10 +26,39 @@ const exceeded = (
   return watch.exceeded;
 };
 
+describe('hasSpendStatus', () => {
+  it('accepts only exact spend labels from the pinned engine', () => {
+    for (const value of [
+      undefined,
+      7,
+      '',
+      '\u0085',
+      '\u3164',
+      ' timeout ',
+      'SUCCESS',
+      'success!',
+      'success\u2800',
+      'time\u0301out',
+      'x',
+      'échec',
+      '失敗',
+    ]) {
+      expect(hasSpendStatus(value), String(value)).toBe(false);
+    }
+    for (const label of ['success', 'worker-not-terminated', 'engine-error']) {
+      expect(hasSpendStatus(label)).toBe(true);
+    }
+  });
+});
+
 describe('SpendWatch', () => {
   it.each([
     ['spend within the approval', spend(1, 1) + spend(2, 1), false],
-    ['a failed attempt over its cap', spend(1, 1.5, { exitClass: 'x' }), false],
+    [
+      'a failed attempt over its cap',
+      spend(1, 1.5, { exitClass: 'budget' }),
+      false,
+    ],
     ['an attempt over its cap', spend(1, 1.01), true],
     [
       'a sum over the total',
@@ -42,7 +72,8 @@ describe('SpendWatch', () => {
     ],
     [
       'an attempt after a failed one',
-      spend(1, 2, { exitClass: 'x' }) + spend(2, 0, { exitClass: 'x' }),
+      spend(1, 2, { exitClass: 'budget' }) +
+        spend(2, 0, { exitClass: 'timeout' }),
       true,
     ],
     ['an unmetered success', spend(1, null), true],
@@ -84,9 +115,42 @@ describe('SpendWatch', () => {
       '{"type" \t :  "run.spend",oops}\n',
       true,
     ],
+    [
+      'an unreadable spend with an escaped field name and type',
+      '{"t\\u0079pe" \t :  "run\\u002Espend",oops}\n',
+      true,
+    ],
+    [
+      'an escaped space inside the type',
+      '{"type":"run.\\u0020spend",oops}\n',
+      false,
+    ],
+    [
+      'a string quoting a spend marker',
+      '{"note":"\\"type\\":\\"run\\u002espend\\"",oops}\n',
+      false,
+    ],
+    [
+      'escaped quotes instead of field delimiters',
+      '{\\u0022type\\u0022:"run.spend",oops}\n',
+      false,
+    ],
     ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
     ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
     ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
+    ['a control status', spend(1, 1.01, { exitClass: '\0' }), true],
+    ['a padded success', spend(1, 1.01, { exitClass: 'success ' }), true],
+    ['a hidden suffix', spend(1, 1.01, { exitClass: 'success\u200b' }), true],
+    [
+      'an unknown failure below the cap',
+      spend(1, 0.1, { exitClass: 'x' }),
+      true,
+    ],
+    [
+      'a misspelled success over the cap',
+      spend(1, 1.01, { exitClass: 'succes' }),
+      true,
+    ],
     ['a spend of the largest size', spendOfSize(1000), false],
     ['a spend one byte too large', spendOfSize(1001), true],
     [
@@ -100,23 +164,32 @@ describe('SpendWatch', () => {
   });
 
   it.each([
+    ['\u0085', '\\u0085'],
     ['\u00a0', '\\u00a0'],
     ['\u2003', '\\u2003'],
+    ['\u200b', '\\u200b'],
+    ['\ufe0f', '\\ufe0f'],
+    ['\ufeff', '\\ufeff'],
+    ['success\u2800', 'success\\u2800'],
   ])(
-    'treats literal, split and escaped blank status %j (%s) as unmetered',
+    'treats literal, split and escaped unreadable status %j (%s) as unmetered',
     (exitClass, escaped) => {
       const line = spend(1, 1.01, { exitClass });
       expect(exceeded(line.replace(exitClass, escaped))).toBe(true);
       expect(exceeded(line)).toBe(true);
       expect(exceeded(spend(1, 0.1, { exitClass }))).toBe(true);
-      const watch = new SpendWatch(approved, 1000);
-      for (const byte of Buffer.from(line)) watch.push(Buffer.from([byte]));
-      expect(watch.exceeded).toBe(true);
+      for (const wire of [line, line.replace(exitClass, escaped)]) {
+        const watch = new SpendWatch(approved, 1000);
+        for (const byte of Buffer.from(wire)) watch.push(Buffer.from([byte]));
+        expect(watch.exceeded).toBe(true);
+      }
     }
   );
 
-  it('still counts bytes for a multibyte failed status at the size limit', () => {
-    const line = Buffer.from(spend(1, 1.5, { exitClass: 'échec' }));
+  it('counts bytes for a failure with multibyte text at the size limit', () => {
+    const line = Buffer.from(
+      spend(1, 1.5, { exitClass: 'budget', note: 'échec' })
+    );
     const exact = new SpendWatch(approved, line.length);
     const tooSmall = new SpendWatch(approved, line.length - 1);
     exact.push(line);
@@ -152,7 +225,7 @@ describe('SpendWatch', () => {
 
   it('does not let a negative cost refill the balance', () => {
     expect(exceeded(spend(1, 1) + spend(2, -1))).toBe(true);
-    expect(exceeded(spend(1, -1, { exitClass: 'x' }))).toBe(false);
+    expect(exceeded(spend(1, -1, { exitClass: 'timeout' }))).toBe(false);
   });
 
   it.each([
@@ -208,6 +281,82 @@ describe('SpendWatch', () => {
     const line = spend(1, 0, { note: 'x'.repeat(5000) });
     expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
     expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
+  });
+
+  it.each(['type', '\\u0074ype'])(
+    'ignores an escaped quote before %s inside a longer key',
+    (key) => {
+      const field = '{"note\\"' + key + '":"run.spend"';
+      for (const line of [
+        field + '\n',
+        field + ',"pad":"' + 'x'.repeat(300) + '"}\n',
+      ]) {
+        const v2 = new SpendWatch({ maxAttempts: 1 }, 256);
+        const v3 = new SpendWatch(approved, 256);
+        for (const byte of Buffer.from(line)) {
+          v2.push(Buffer.from([byte]));
+          v3.push(Buffer.from([byte]));
+        }
+        expect(v3.exceeded).toBe(false);
+        v2.push(Buffer.from(spend(1, 0.1)));
+        expect(v2.exceeded).toBe(false);
+      }
+    }
+  );
+
+  it('keeps backslash parity across chunks after dropping an oversized prefix', () => {
+    for (const count of [512, 513]) {
+      const watch = new SpendWatch(approved, 256);
+      watch.push(Buffer.from('x'.repeat(300) + '\\'.repeat(count - 1)));
+      watch.push(Buffer.from('\\'));
+      watch.push(Buffer.from('"type":"run.spend"'));
+      expect(watch.exceeded).toBe(count % 2 === 0);
+    }
+  });
+
+  it('still counts a later nested spend on the same damaged line', () => {
+    const watch = new SpendWatch(approved, 128);
+    watch.push(Buffer.from('{"note\\"type":"run.spend","inner":{'));
+    watch.push(Buffer.from('"t\\u0079pe":"run.spend",oops}\n'));
+    expect(watch.exceeded).toBe(true);
+  });
+
+  it('counts an oversized escaped spend once, before the line ends', () => {
+    const escape = (text: string) =>
+      [...text].map((ch) => '\\u00' + ch.charCodeAt(0).toString(16)).join('');
+    const key = escape('type');
+    const value = escape('run.spend');
+    const line = `{"note":"${'x'.repeat(2000)}","${key}" : "${value}"}`;
+    const v2 = new SpendWatch({ maxAttempts: 1 }, 1000);
+    const v3 = new SpendWatch(approved, 1000);
+    for (const byte of Buffer.from(line)) {
+      v2.push(Buffer.from([byte]));
+      v3.push(Buffer.from([byte]));
+    }
+    expect(v3.exceeded).toBe(true);
+    v2.push(Buffer.from('\n'));
+    expect(v2.exceeded).toBe(false);
+    v2.push(Buffer.from(spend(undefined, 0)));
+    expect(v2.exceeded).toBe(true);
+  });
+
+  it('counts a split mixed-escape marker once even if repeated on the line', () => {
+    const v2 = new SpendWatch({ maxAttempts: 1 }, 32);
+    const v3 = new SpendWatch(approved, 32);
+    for (const part of [
+      'x'.repeat(64) + '"t\\u0',
+      '079pe" ' + '\t'.repeat(200),
+      ': "run\\u00',
+      '2Espend"',
+    ]) {
+      v2.push(Buffer.from(part));
+      v3.push(Buffer.from(part));
+    }
+    expect(v3.exceeded).toBe(true);
+    v2.push(Buffer.from(',"type":"run.spend"}\n'));
+    expect(v2.exceeded).toBe(false);
+    v2.push(Buffer.from(spend(undefined, 0)));
+    expect(v2.exceeded).toBe(true);
   });
 
   it('counts one unreadable v2 spend and flags a second', () => {

@@ -1,6 +1,7 @@
 /** Observable Protocol v3 evidence. Approval verification remains in goal-gen. */
 import { isDeepStrictEqual } from 'node:util';
 
+import { hasSpendStatus } from './pin.js';
 import {
   PROTOCOL_V3,
   RUN_EVENT_SCHEMA_VERSION,
@@ -324,7 +325,7 @@ export class TargetRunStreamValidator {
       attemptIndex !== this.spends.length + 1 ||
       attemptIndex > this.target.maxAttempts ||
       !validMeasurements(costUsd, turns, durationMs) ||
-      !text(exitClass) ||
+      !hasSpendStatus(exitClass) ||
       (previous && previous.exitClass !== 'success')
     )
       invalid('invalid v3 per-attempt spend');

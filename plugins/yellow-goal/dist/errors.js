@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GoalEngineError = exports.STDERR_TAIL_BYTES = void 0;
+exports.GoalEngineError = exports.RUN_REFUSAL_CODES = exports.STDERR_TAIL_BYTES = void 0;
 exports.redactSecrets = redactSecrets;
 exports.describeEngineStderr = describeEngineStderr;
 exports.toGoalError = toGoalError;
@@ -73,12 +73,11 @@ function redactSecrets(text, env = {}) {
 /** How much of the end of the engine's stderr {@link describeEngineStderr} reads. */
 exports.STDERR_TAIL_BYTES = 16_384;
 const STDERR_WITHHELD = '[withheld: not a known engine error]';
-/** What the approved-run error codes of the pinned engine mean, in our words. */
-const ENGINE_ERRORS = new Map([
-    ['RUN_WORKER_FAILED', 'the worker run failed'],
-    ['RUN_VERIFICATION_REJECTED', 'verification rejected the candidate'],
-    ['RUN_STDOUT_TRANSPORT_FAILED', 'the engine could not write its events'],
+// Only these errors establish a refusal when the pinned run command exits
+// with status 1 and empty stdout. A terminal error needs an event stream.
+const RUN_REFUSALS = new Map([
     ['RUN_CANCELLED', 'the run was cancelled'],
+    ['VALIDATION_FAILED', 'the engine rejected the request'],
     ['MANIFEST_INVALID', 'the run manifest is invalid'],
     ['APPROVAL_MISSING', 'the approval file is missing'],
     ['APPROVAL_INVALID', 'the approval file is invalid'],
@@ -90,13 +89,21 @@ const ENGINE_ERRORS = new Map([
     ['AUTH_MODE_MISMATCH', 'the auth mode does not match the approval'],
     ['TOOLS_UNCONFINED', 'the allowed tools cannot be confined'],
     ['EVIDENCE_DESTINATION_REFUSED', 'the evidence destination was refused'],
-    ['EVIDENCE_WRITE_FAILED', 'the evidence could not be written'],
     ['SANDBOX_UNAVAILABLE', 'the sandbox is unavailable'],
     ['BASE_SHA_UNKNOWN', 'the base commit is unknown'],
     ['RO_MOUNT_INVALID', 'a read-only mount is invalid'],
     ['CANDIDATE_REF_EXISTS', 'the candidate branch already exists'],
+]);
+// Expose the same immutable set to the validator and release comparison.
+exports.RUN_REFUSAL_CODES = Object.freeze([...RUN_REFUSALS.keys()]);
+/** What the approved-run error codes of the pinned engine mean, in our words. */
+const ENGINE_ERRORS = new Map([
+    ...RUN_REFUSALS,
+    ['RUN_WORKER_FAILED', 'the worker run failed'],
+    ['RUN_VERIFICATION_REJECTED', 'verification rejected the candidate'],
+    ['RUN_STDOUT_TRANSPORT_FAILED', 'the engine could not write its events'],
+    ['EVIDENCE_WRITE_FAILED', 'the evidence could not be written'],
     ['USAGE_ERROR', 'the engine rejected its arguments'],
-    ['VALIDATION_FAILED', 'the engine rejected the request'],
     ['UNEXPECTED_ERROR', 'the engine hit an unexpected error'],
 ]);
 /** The code of `{"error":{"code"}}`, how the engine reports a failure. */

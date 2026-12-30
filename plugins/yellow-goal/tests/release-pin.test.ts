@@ -66,6 +66,8 @@ describe('released engine pin provenance', () => {
     );
   });
 
+  // On a bump, recheck RUN_REFUSALS against both real-run preflight paths.
+  // In 0.5.0 each throws RUN_CANCELLED only before approval consumption.
   it('names the released goal-gen 0.5.0 asset and nothing newer', () => {
     expect(PINNED_ENGINE_VERSION).toBe('0.5.0');
     expect(PINNED_ENGINE_TAG).toBe('v0.5.0');
@@ -101,10 +103,14 @@ describe('released engine pin provenance', () => {
     );
     const exitIndex = verifier.indexOf('exit 1', compareIndex);
     const installIndex = verifier.indexOf('npm install');
+    const labelsIndex = verifier.indexOf(
+      'node plugins/yellow-goal/tests/release-spend-labels.mjs "$consumer/node_modules/goal-gen"'
+    );
     expect(hashIndex).toBeGreaterThan(-1);
     expect(compareIndex).toBeGreaterThan(hashIndex);
     expect(exitIndex).toBeGreaterThan(compareIndex);
     expect(installIndex).toBeGreaterThan(exitIndex);
+    expect(labelsIndex).toBeGreaterThan(installIndex);
     expect(verifier).toContain('--ignore-scripts');
   });
 });

@@ -42,9 +42,23 @@ relative to the current directory. Evidence must stay outside the target.
 Start Claude from a common parent with the target in `target/` and the
 bundle and ledger in a separate `evidence/` directory. The preview checks
 both tool lists against the request.
-If a target-bound spend record has a missing or blank status, including
-Unicode whitespace, the bridge treats its cost as unknown and asks the engine
-to stop.
+
+The bridge checks each target-bound spend against the status labels in
+goal-gen 0.5.0. Only an exact failure label, such as `budget` or `wall-clock`,
+allows a cost above the cap. For a missing or unknown status, including
+`success` with a blank suffix, the bridge treats the cost as unknown,
+rejects the record and asks the engine to stop.
+
+On damaged or oversized lines, the bridge counts a `type` field naming
+`run.spend` once, even inside a nested object. A quote inside a longer
+field name such as `note"type` does not consume an attempt.
+
+Scratch runs use the same status labels and allow one attempt. Only a
+successful worker with a reported cost, including zero, can reach
+verification. If a failed or unmetered worker appears to have reached
+verification, the bridge reports a protocol error and asks you to
+check the ledger. A later cancellation preserves that error.
+
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 
@@ -53,6 +67,12 @@ advice. Once it starts, an unexpected failure can mean the approval was used
 and money was spent. Check the ledger and bundle before seeking a new approval.
 Error reports omit oversized run identifiers to avoid disclosing fragments of
 sensitive values.
+
+An incomplete first event, an unknown error code or a missing event stream
+after worker or verification failure leaves spend uncertain. Check the
+ledger even if no spend was shown.
+A scratch run can still report a genuine refusal when its optional approval
+ID is empty. The bridge omits that ID from the report.
 
 This plugin spawns the engine's version, capabilities (v2 or v3),
 request-create, request-validate, stub `run --executor stub --protocol v2`,

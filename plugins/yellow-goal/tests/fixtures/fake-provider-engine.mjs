@@ -669,13 +669,15 @@ async function handleTargetRun(mode, approvalId, event) {
 }
 
 /** Emits output the consumer must reject, then behaves like an engine that is
- *  still working: the late modes need time to finish after a valid start, the
+ *  still working. Two modes finish on their own after a valid start. The
  *  others run until SIGTERM and then need time to clean up. The first records
  *  go out in one write, so they normally arrive as one chunk;
- *  violation-then-overspend reports an over-budget second attempt later.
+ *  violation-then-overspend and late-unknown-status report a second spend
+ *  after the validator has already rejected the first.
  *  fake-end.json proves the engine reached its own end. */
 async function handleViolationRun(mode, start, event) {
-  const ending = raceSignalOrTimeout(mode.startsWith('late-') ? 300 : 20000);
+  const finishesOnItsOwn = mode === 'late-violation' || mode === 'late-framing';
+  const ending = raceSignalOrTimeout(finishesOnItsOwn ? 300 : 20000);
   const spend = (attemptIndex, costUsd, envelope = {}) =>
     event(
       'run.spend',
@@ -703,9 +705,11 @@ async function handleViolationRun(mode, start, event) {
     serializeRecords([start]) +
       (unreadable[mode] ?? serializeRecords([rejected]))
   );
-  if (mode === 'violation-then-overspend') {
+  if (mode === 'violation-then-overspend' || mode === 'late-unknown-status') {
     await delay(100);
-    await writeOut(serializeRecords([spend(2, 1.5)]));
+    const late = spend(2, 1.5);
+    if (mode === 'late-unknown-status') late.payload.exitClass = 'success\u2800';
+    await writeOut(serializeRecords([late]));
   }
   const endedBy = await ending;
   // More than a pipe buffer: blocks unless the consumer keeps reading.
@@ -723,6 +727,7 @@ const VIOLATION_MODES = [
   'late-violation',
   'late-framing',
   'late-blank-status',
+  'late-unknown-status',
   'start-violation',
   'over-budget',
   'over-budget-bad-sequence',
@@ -767,13 +772,14 @@ async function handleRealRun() {
   };
   if (mode !== 'missing-approval') startPayload.approvalId = approvalId;
   const start = () => event('run.start', startPayload);
-  const spend = () =>
+  const spend = (extra = {}) =>
     event('run.spend', {
       approvalId,
       costUsd: 0.25,
       turns: 3,
       durationMs: 40,
       exitClass: 'success',
+      ...extra,
     });
   const summary = (outcome, extra = {}) =>
     event('run.summary', {
@@ -787,9 +793,20 @@ async function handleRealRun() {
     return handleViolationRun(mode, start(), event);
   }
 
-  // Runs until it is cancelled, before or after its first event.
-  if (mode === 'wait' || mode === 'wait-before-start') {
+  // Mark ready for cancellation only after publishing the intended events.
+  if (
+    ['wait', 'wait-before-start', 'wait-after-invalid-summary'].includes(mode)
+  ) {
     if (mode === 'wait') await writeOut(serializeRecords([start()]));
+    if (mode === 'wait-after-invalid-summary') {
+      await writeOut(
+        serializeRecords([
+          start(),
+          spend({ exitClass: 'budget' }),
+          summary('verified', { bundleDir, outOfScopeChanges: [] }),
+        ])
+      );
+    }
     await raceSignalOrTimeout(20_000);
     await writeStderr({ code: 'RUN_CANCELLED', message: 'fake cancel' });
     process.exit(1);
@@ -859,6 +876,10 @@ async function handleRealRun() {
       message: 'approval file is missing',
     };
     exitCode = 1;
+  } else if (mode === 'refusal-usage' || mode === 'refusal-fragment-usage') {
+    if (mode === 'refusal-fragment-usage') await writeOut('{"type":"run.start"');
+    stderrError = { code: 'USAGE_ERROR', message: 'invalid argument' };
+    exitCode = 2;
   } else if (mode === 'refusal-known') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
@@ -870,11 +891,18 @@ async function handleRealRun() {
     // A run code without events is a lost stream, not a refusal.
     stderrError = { code: 'RUN_WORKER_FAILED', message: 'worker failed' };
     exitCode = 1;
-  } else if (mode === 'refusal-bad-approval') {
+  } else if (mode === 'refusal-verification-code') {
+    stderrError = {
+      code: 'RUN_VERIFICATION_REJECTED',
+      message: 'verification rejected the candidate',
+      approvalId,
+    };
+    exitCode = 1;
+  } else if (mode === 'refusal-bad-approval' || mode === 'refusal-empty-id') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
       message: 'approval was already consumed',
-      approvalId: 'invalid',
+      approvalId: mode === 'refusal-empty-id' ? '' : 'invalid',
     };
     exitCode = 1;
   } else if (mode === 'double-spend') {
@@ -885,9 +913,14 @@ async function handleRealRun() {
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   } else {
+    const overrides = {
+      'verified-budget': { exitClass: 'budget' },
+      'verified-unknown': { exitClass: 'success\u2800' },
+      'verified-unmetered': { costUsd: null },
+    }[mode];
     records = [
       start(),
-      spend(),
+      spend(overrides),
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   }
