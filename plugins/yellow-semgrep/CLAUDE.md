@@ -171,10 +171,10 @@ CI, so a break does not block a PR). The wrapper also unsets an empty
 
 ## Known Limitations
 
-- **Dirty files** — The helper refuses a dirty target, but the command's
-  optional stash path still restores the top entry. Linked worktrees share
-  that list. Step 10 may already have restored the edit when triage fails.
-  See the README for recovery by object ID.
+- **Dirty files** — `start` refuses a dirty target. `semgrep-fix.sh stash` and
+  `unstash` move the user's edits by object ID, because linked worktrees share
+  one stash list. Never use `git stash pop` here. Staged changes come back
+  unstaged.
 
 - **SAST only** — SCA/dependency findings not supported in v1 (different fix
   strategy needed)

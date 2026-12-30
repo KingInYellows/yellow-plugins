@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The only writer of a fix behind /semgrep:fix.
 #
+#   semgrep-fix.sh stash <path>            stash the user's edits to that file, print the entry
+#   semgrep-fix.sh unstash <stash>         restore exactly that entry, at most once
 #   semgrep-fix.sh start <path>            copy a clean, tracked file into a private plan
 #   semgrep-fix.sh autofix <plan> <rule>   run the rule's own fix on the copy
 #   semgrep-fix.sh reset <plan>            take the copy back to the original
@@ -80,16 +82,68 @@ plan_digest() {
   printf '%s\n' "${out%% *}"
 }
 
-start() {
-  local path="$1" plan now base dir
-  case "$path" in
+good_path() {
+  case "$1" in
     '' | /* | -* | .. | ../* | */.. | */../* | ./* | */./* | *[[:cntrl:]]*) die 'the path must be relative to the repository root, without . or .. parts' ;;
   esac
+}
+
+# Every worktree of a repository shares one stash list, and any of them can push
+# to it while the fix waits for an answer. An entry is known by its object ID,
+# never by its place in the list.
+STASH_NAME='yellow-semgrep-fix'
+
+stash() {
+  local path="$1" name entry
+  good_path "$path"
+  git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file. Nothing was stashed.'
+  name="$STASH_NAME $(date +%s)-$$-$RANDOM$RANDOM"
+  git --literal-pathspecs stash push -q -m "$name" -- "$path" >&2 || die 'git could not stash the file. Check `git status` and `git stash list`.'
+  entry=$(git stash list --no-show-signature --format='%H %gs' | awk -v name="$name" \
+    'index($0, name) && substr($0, length($0) - length(name) + 1) == name { print $1; exit }')
+  [ -n "$entry" ] || die 'the file has no changes to stash'
+  printf 'stash: %s\n' "$entry"
+}
+
+# The place of an entry in the stash list, or nothing.
+stash_place() {
+  git stash list --no-show-signature --format=%H | awk -v entry="$1" '$1 == entry { print NR - 1; exit }'
+}
+
+unstash() {
+  local entry="$1" place out
+  [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
+  if [ -z "$(stash_place "$entry")" ]; then
+    # Restored before, or dropped by the user. Another entry is not ours.
+    printf 'restored: no, the entry is no longer in the stash list\n'
+    return 0
+  fi
+  [[ "$(git log -1 --no-show-signature --format=%s "$entry")" == *": $STASH_NAME "* ]] || die 'this command did not make that stash entry. Nothing was changed.'
+  git stash apply -q "$entry" >&2 \
+    || die "the stashed edits did not apply cleanly. The entry is kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again."
+  printf 'restored: yes\n'
+  # `git stash drop` takes a place, which can move at any time. Put back what
+  # another worktree pushed there in between.
+  place=$(stash_place "$entry")
+  [ -n "$place" ] || return 0
+  out=$(git stash drop "stash@{$place}" 2>/dev/null) || out=''
+  out=$(grep -oE '[0-9a-f]{40,64}' <<<"$out" | tail -n 1)
+  [ "$out" != "$entry" ] || return 0
+  if [ -n "$out" ]; then
+    git stash store -m "$(git log -1 --no-show-signature --format=%s "$out")" "$out" >&2 \
+      || die "another stash entry was dropped by accident. Get it back with \`git stash store $out\`."
+  fi
+  printf 'kept: %s is restored but still in the stash list. Drop it by hand.\n' "$entry"
+}
+
+start() {
+  local path="$1" plan now base dir
+  good_path "$path"
   # Only a tracked file can be put back.
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file, so a fix could not be undone. No files were changed.'
   [ -f "$path" ] && [ ! -L "$path" ] || die 'the path is not a regular file'
   { git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path"; } \
-    || die 'the file has uncommitted changes. Choose Abort to protect them. A plain stash pop can take another entry because linked worktrees share the stash list.'
+    || die 'the file has uncommitted changes. Stash them with `stash`, or stop.'
   now=$(state) || exit 1
   plan=$(mktemp -d "$TMP/yellow-semgrep-fix.XXXXXX") || die 'cannot create a private folder'
   dir=$(dirname -- "$path")
@@ -139,7 +193,7 @@ preview() {
   case "$numstat" in -*) die 'git treats this file as binary, so the change cannot be shown for approval' ;; esac
   digest=$(plan_digest) || die 'cannot compute the digest of the plan'
   change >|"$plan/fix.patch" || die 'cannot read the change'
-  printf 'digest: %s\npatch: %s\nlines: %s\n' "$digest" "$plan/fix.patch" \
+  printf 'branch: %s\ndigest: %s\npatch: %s\nlines: %s\n' "${ref#refs/heads/}" "$digest" "$plan/fix.patch" \
     "$(awk '{ n += $1 + $2 } END { print n + 0 }' <<<"$numstat")"
   # The change can hold any text, so it must not pose as output of this script.
   printf '%s\n' '--- begin fix-proposal (reference only) ---'
@@ -231,6 +285,8 @@ commit() {
 }
 
 case "${1:-}:$#" in
+  stash:2) stash "$2" ;;
+  unstash:2) unstash "$2" ;;
   start:2) start "$2" ;;
   autofix:3) autofix "$2" "$3" ;;
   reset:2) reset "$2" ;;
@@ -245,5 +301,5 @@ case "${1:-}:$#" in
     printf 'reverted: %s\n' "$path"
     ;;
   discard:2) drop "$2" ;;
-  *) die 'usage: semgrep-fix.sh start <path> | autofix <plan> <rule> | reset|preview|check|revert|discard <plan> | apply <plan> <digest> | commit <plan> <provider> <finding-id> <rule> <severity> <fix-type> <verification>' ;;
+  *) die 'usage: semgrep-fix.sh stash|start <path> | unstash <stash> | autofix <plan> <rule> | reset|preview|check|revert|discard <plan> | apply <plan> <digest> | commit <plan> <provider> <finding-id> <rule> <severity> <fix-type> <verification>' ;;
 esac

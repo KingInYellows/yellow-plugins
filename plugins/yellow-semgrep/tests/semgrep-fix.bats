@@ -65,6 +65,7 @@ refused() {
   clean
   [[ "$output" == *'--- a/src/app.py'*'+++ b/src/app.py'*'-eval(x)'*'+safe(x)'* ]]
   [ "$(value lines)" = 2 ]
+  [ "$(value branch)" = feature ]
   [ "$(tail -n 1 <<<"$output")" = '--- end fix-proposal ---' ]
   grep -q -- '--config r/python.eval --autofix --metrics off' "$SG_LOG"
 }
@@ -123,16 +124,82 @@ refused() {
   clean
 }
 
-@test "start warns about a shared stash and preserves dirty work and older entries" {
-  printf 'older\n' >> other.py
-  git stash push -q -- other.py
-  local older
-  older="$(git rev-parse refs/stash)"
+# Usage: other_stash TEXT: an entry that is not ours, as another worktree adds it.
+other_stash() {
+  printf '%s\n' "$1" >> other.py
+  git stash push -q -m "$1" -- other.py
+}
+
+@test "unstash restores the entry it is given, not the newest one, and only once" {
+  other_stash older
   printf 'mine\n' >> src/app.py
-  refused 'uncommitted changes' start src/app.py
-  [[ "$output" == *'Abort'*'stash'*'worktrees'* ]]
-  [ "$(git rev-parse refs/stash)" = "$older" ]
-  [ "$(git status --porcelain)" = ' M src/app.py' ]
+  printf 'busy\n' > new.py
+  git add new.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  [ "$entry" = "$(git rev-parse refs/stash)" ]
+  # Other staged work stays where it is.
+  [ "$(git status --porcelain)" = 'A  new.py' ]
+  other_stash newer
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(git status --porcelain)" = $'A  new.py\n M src/app.py' ]
+  [ "$(git stash list --format=%gs)" = $'On feature: newer\nOn feature: older' ]
+  # A second call must not take another entry.
+  git checkout -q -- src/app.py
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [[ "$output" == 'restored: no'* ]]
+  [ "$(git status --porcelain)" = 'A  new.py' ]
+  [ "$(git stash list --format=%gs)" = $'On feature: newer\nOn feature: older' ]
+}
+
+@test "unstash puts back an entry that another worktree pushed during the drop" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry real
+  entry="$(value stash)"
+  real="$(command -v git)"
+  git worktree add -q "$BATS_TEST_TMPDIR/linked" main
+  # Push from the linked worktree after the place was read, before the drop.
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
+#!/usr/bin/env bash
+if [ "\$1 \$2" = 'stash drop' ]; then
+  echo racing >> '$BATS_TEST_TMPDIR/linked/other.py'
+  '$real' -C '$BATS_TEST_TMPDIR/linked' stash push -q -m racing
+fi
+exec '$real' "\$@"
+GT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run --separate-stderr fix unstash "$entry"
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'restored: yes\nkept: '"$entry"* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(git stash list --format=%gs | head -n 1)" = 'On main: racing' ]
+  git stash list --format=%H | grep -qx "$entry"
+}
+
+@test "unstash keeps the entry when it does not apply, and refuses one it did not make" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  printf 'newer\n' >> src/app.py
+  refused 'The entry is kept' unstash "$entry"
+  [ "$(git rev-parse refs/stash)" = "$entry" ]
+  git checkout -q -- src/app.py
+  other_stash foreign
+  refused 'did not make that stash entry' unstash "$(git rev-parse refs/stash)"
+  refused 'invalid stash id' unstash 'stash@{0}'
+  refused 'no changes to stash' stash src/app.py
+  refused 'does not track' stash nothere.py
+  refused 'relative to the repository root' stash ../x
+  [ "$(git stash list | wc -l)" -eq 2 ]
 }
 
 @test "start refuses a dirty, untracked, linked or outside file" {
@@ -382,5 +449,7 @@ commit() { fix commit "$PLAN" "$1" 123 python.eval high autofix "${2:-pass}"; }
   local text
   text="$(cat "$BATS_TEST_DIRNAME/../commands/semgrep/fix.md")"
   [[ "$text" == *"semgrep-fix.sh\" commit '<plan>'"* ]]
-  ! grep -Eq '^(git commit|git add|gt )' <<<"$text" || false
+  ! grep -Eq '^(git commit|git add|git stash|git --literal-pathspecs stash|gt )' <<<"$text" || false
+  # The question names the push, not only the edit (CLAUDE-569).
+  [[ "$(tr -s '\n ' ' ' <<<"$text")" == *'"Apply this fix to `{path}`, commit it to `{branch}` and push the stack?"'* ]]
 }
