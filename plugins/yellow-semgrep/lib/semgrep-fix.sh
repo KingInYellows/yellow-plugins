@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The only writer of a fix behind /semgrep:fix.
 #
-#   semgrep-fix.sh stash <path>            stash the user's edits to that file, print the entry
+#   semgrep-fix.sh stash <path>            stash the user's edits to that file, print its ID
 #   semgrep-fix.sh unstash <stash>         restore exactly that entry, at most once
 #   semgrep-fix.sh start <path>            copy a clean, tracked file into a private plan
 #   semgrep-fix.sh autofix <plan> <rule>   run the rule's own fix on the copy
@@ -88,52 +88,52 @@ good_path() {
   esac
 }
 
-# Every worktree of a repository shares one stash list, and any of them can push
-# to it while the fix waits for an answer. An entry is known by its object ID,
-# never by its place in the list.
-STASH_NAME='yellow-semgrep-fix'
+# The stash list is shared by every worktree and can only be dropped by place, so
+# the edits go to a private ref instead. The entry is a normal stash commit that
+# holds this one file, so `git stash apply <id>` can restore it by hand too.
+STASH_REF='refs/yellow-semgrep'
+
+# Usage: file_tree INDEX staged|work: HEAD's tree with that version of $path.
+file_tree() {
+  GIT_INDEX_FILE="$1" git read-tree HEAD \
+    && if [ "$2" = staged ]; then
+      git --literal-pathspecs ls-files -s -z -- "$path" | GIT_INDEX_FILE="$1" git update-index -z --index-info
+    else
+      GIT_INDEX_FILE="$1" git update-index --add --remove -- "$path"
+    fi && GIT_INDEX_FILE="$1" git write-tree
+}
 
 stash() {
-  local path="$1" name entry
+  local path="$1" head dir staged work entry
   good_path "$path"
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file. Nothing was stashed.'
-  name="$STASH_NAME $(date +%s)-$$-$RANDOM$RANDOM"
-  git --literal-pathspecs stash push -q -m "$name" -- "$path" >&2 || die 'git could not stash the file. Check `git status` and `git stash list`.'
-  entry=$(git stash list --no-show-signature --format='%H %gs' | awk -v name="$name" \
-    'index($0, name) && substr($0, length($0) - length(name) + 1) == name { print $1; exit }')
-  [ -n "$entry" ] || die 'the file has no changes to stash'
+  head=$(git rev-parse --verify --quiet HEAD) && git cat-file -e "$head:$path" 2>/dev/null \
+    || die 'the file was never committed. Commit it first. Nothing was stashed.'
+  dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
+  staged=$(file_tree "$dir/staged" staged) && work=$(file_tree "$dir/work" work) || work=''
+  rm -rf -- "$dir"
+  [ -n "$work" ] || die 'git could not read the edits. Nothing was stashed.'
+  [ "$staged$work" != "$(git rev-parse "$head^{tree}" "$head^{tree}" | tr -d '\n')" ] || die 'the file has no changes to stash'
+  staged=$(git commit-tree "$staged" -p "$head" -m "index of $path") \
+    && entry=$(git commit-tree "$work" -p "$head" -p "$staged" -m "yellow-semgrep-fix: $path") \
+    && git update-ref "$STASH_REF/$entry" "$entry" '' || die 'git could not save the edits. Nothing was stashed.'
+  git --literal-pathspecs checkout -q HEAD -- "$path" >&2 \
+    || die "the edits are saved, but the file could not be cleaned. \`git stash apply $entry\` restores them."
   printf 'stash: %s\n' "$entry"
 }
 
-# The place of an entry in the stash list, or nothing.
-stash_place() {
-  git stash list --no-show-signature --format=%H | awk -v entry="$1" '$1 == entry { print NR - 1; exit }'
-}
-
 unstash() {
-  local entry="$1" place out
+  local entry="$1"
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
-  if [ -z "$(stash_place "$entry")" ]; then
-    # Restored before, or dropped by the user. Another entry is not ours.
-    printf 'restored: no, the entry is no longer in the stash list. If the edits are missing, `git stash apply %s` can still bring them back.\n' "$entry"
+  git rev-parse --verify --quiet "$STASH_REF/$entry" >/dev/null || {
+    printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
     return 0
-  fi
-  [[ "$(git log -1 --no-show-signature --format=%s "$entry")" == *": $STASH_NAME "* ]] || die 'this command did not make that stash entry. Nothing was changed.'
+  }
   git stash apply -q "$entry" >&2 \
-    || die "the stashed edits did not apply cleanly. The entry is kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again."
+    || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again."
   printf 'restored: yes\n'
-  # `git stash drop` takes a place, which can move at any time. Put back what
-  # another worktree pushed there in between.
-  place=$(stash_place "$entry")
-  [ -n "$place" ] || return 0
-  out=$(git stash drop "stash@{$place}" 2>/dev/null) || out=''
-  out=$(grep -oE '[0-9a-f]{40,64}' <<<"$out" | tail -n 1)
-  [ "$out" != "$entry" ] || return 0
-  if [ -n "$out" ]; then
-    git stash store -m "$(git log -1 --no-show-signature --format=%s "$out")" "$out" >&2 \
-      || die "another stash entry was dropped by accident. Get it back with \`git stash store $out\`."
-  fi
-  printf 'kept: %s is restored but still in the stash list. Drop it by hand.\n' "$entry"
+  git update-ref -d "$STASH_REF/$entry" "$entry" >&2 \
+    || printf 'kept: the edits are restored, but %s/%s could not be deleted\n' "$STASH_REF" "$entry"
 }
 
 start() {

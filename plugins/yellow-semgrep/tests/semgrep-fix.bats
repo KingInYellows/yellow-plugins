@@ -130,7 +130,9 @@ other_stash() {
   git stash push -q -m "$1" -- other.py
 }
 
-@test "unstash restores the entry it is given, not the newest one, and only once" {
+saved() { git for-each-ref --format='%(refname:lstrip=2)' refs/yellow-semgrep; }
+
+@test "unstash restores the edits it is given only once, and never uses the shared list" {
   other_stash older
   printf 'mine\n' >> src/app.py
   printf 'busy\n' > new.py
@@ -139,7 +141,7 @@ other_stash() {
   [ "$status" -eq 0 ]
   local entry
   entry="$(value stash)"
-  [ "$entry" = "$(git rev-parse refs/stash)" ]
+  [ "$(saved)" = "$entry" ]
   # Other staged work stays where it is.
   [ "$(git status --porcelain)" = 'A  new.py' ]
   other_stash newer
@@ -148,8 +150,7 @@ other_stash() {
   [ "$output" = 'restored: yes' ]
   [ "$(tail -n 1 src/app.py)" = mine ]
   [ "$(git status --porcelain)" = $'A  new.py\n M src/app.py' ]
-  [ "$(git stash list --format=%gs)" = $'On feature: newer\nOn feature: older' ]
-  # A second call must not take another entry.
+  [ -z "$(saved)" ]
   git checkout -q -- src/app.py
   run --separate-stderr fix unstash "$entry"
   [ "$status" -eq 0 ]
@@ -158,48 +159,60 @@ other_stash() {
   [ "$(git stash list --format=%gs)" = $'On feature: newer\nOn feature: older' ]
 }
 
-@test "unstash puts back an entry that another worktree pushed during the drop" {
+@test "unstash leaves another file alone that was staged before and changed since" {
   printf 'mine\n' >> src/app.py
+  git add src/app.py
+  printf 'more\n' >> src/app.py
+  printf 'first\n' >> other.py
+  git add other.py
   run --separate-stderr fix stash src/app.py
-  local entry real
+  local entry index
   entry="$(value stash)"
-  real="$(command -v git)"
-  git worktree add -q "$BATS_TEST_TMPDIR/linked" main
-  # Push from the linked worktree after the place was read, before the drop.
-  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
-#!/usr/bin/env bash
-if [ "\$1 \$2" = 'stash drop' ]; then
-  echo racing >> '$BATS_TEST_TMPDIR/linked/other.py'
-  '$real' -C '$BATS_TEST_TMPDIR/linked' stash push -q -m racing
-fi
-exec '$real' "\$@"
-GT
-  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  [ "$(git diff --name-only HEAD "$entry")" = src/app.py ]
+  # The staged version is not lost either.
+  [ "$(git show "$entry^2:src/app.py" | tail -n 1)" = mine ]
+  printf 'second\n' >> other.py
+  git add other.py
+  printf 'third\n' >> other.py
+  index="$(git ls-files -s other.py)"
   run --separate-stderr fix unstash "$entry"
-  rm "$BATS_TEST_TMPDIR/bin/git"
-  [ "$status" -eq 0 ]
-  [[ "$output" == $'restored: yes\nkept: '"$entry"* ]]
-  [ "$(tail -n 1 src/app.py)" = mine ]
-  [ "$(git stash list --format=%gs | head -n 1)" = 'On main: racing' ]
-  git stash list --format=%H | grep -qx "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine\nmore' ]
+  [ "$(git ls-files -s other.py)" = "$index" ]
+  [ "$(tail -n 1 other.py)" = third ]
 }
 
-@test "unstash keeps the entry when it does not apply, and refuses one it did not make" {
+@test "unstash works after the approved fix is committed" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git show HEAD:src/app.py | sed 's/^a$/A/' > src/app.py
+  git commit -qam fixed
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [ "$(cat src/app.py)" = $'A\neval(x)\nb\nmine' ]
+}
+
+@test "unstash keeps the edits when they do not apply, and refuses other stashes" {
   printf 'mine\n' >> src/app.py
   run --separate-stderr fix stash src/app.py
   local entry
   entry="$(value stash)"
   printf 'newer\n' >> src/app.py
-  refused 'The entry is kept' unstash "$entry"
-  [ "$(git rev-parse refs/stash)" = "$entry" ]
+  refused 'They are kept' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
   git checkout -q -- src/app.py
   other_stash foreign
-  refused 'did not make that stash entry' unstash "$(git rev-parse refs/stash)"
+  run --separate-stderr fix unstash "$(git rev-parse refs/stash)"
+  [[ "$output" == 'restored: no'* ]]
   refused 'invalid stash id' unstash 'stash@{0}'
   refused 'no changes to stash' stash src/app.py
   refused 'does not track' stash nothere.py
   refused 'relative to the repository root' stash ../x
-  [ "$(git stash list | wc -l)" -eq 2 ]
+  printf 'x\n' > new.py && git add new.py
+  refused 'never committed' stash new.py
+  [ "$(git stash list | wc -l)" -eq 1 ] && [ -f new.py ]
 }
 
 @test "start refuses a dirty, untracked, linked or outside file" {

@@ -3,5 +3,5 @@
 ---
 
 `/semgrep:fix` now says in the approval question that an approved fix is
-committed and pushed. It also restores exactly the stash entry it made, and only
-once, even when another worktree changes the shared stash list in the meantime.
+committed and pushed. It also saves local edits to the file under a private ref,
+not in the shared stash list, and restores only that file, only once.

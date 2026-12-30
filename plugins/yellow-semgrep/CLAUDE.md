@@ -172,9 +172,9 @@ CI, so a break does not block a PR). The wrapper also unsets an empty
 ## Known Limitations
 
 - **Dirty files** — `start` refuses a dirty target. `semgrep-fix.sh stash` and
-  `unstash` move the user's edits by object ID, because linked worktrees share
-  one stash list. Never use `git stash pop` here. Staged changes come back
-  unstaged.
+  `unstash` keep the user's edits to that one file under
+  `refs/yellow-semgrep/<id>`, because linked worktrees share one stash list.
+  Never use `git stash push` or `pop` here. Staged changes come back unstaged.
 
 - **SAST only** — SCA/dependency findings not supported in v1 (different fix
   strategy needed)

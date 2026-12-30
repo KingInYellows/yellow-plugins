@@ -80,10 +80,9 @@ For each resolved issue ID:
    `type`, never by a fixed name:
    - **`completed`, `canceled` or `duplicate`:** Warn "Issue appears already
      handled" — confirm via `AskUserQuestion` or abort.
-   - **`started`, but not clearly the team's In Progress status** (Step 6 says
-     which one that is): Warn "Issue is in <status> and may already have a PR in
-     review" — confirm or abort.
-   - **The In Progress status, assigned to someone else:** Warn "Issue is in
+   - **`started`, but not named "In Progress":** Warn "Issue is in <status> and
+     may already have a PR in review" — confirm or abort.
+   - **In Progress, assigned to someone else:** Warn "Issue is in
      progress and assigned to [name]" — confirm or abort.
    - **Status or type not found, or the list call failed:** Say that the status
      could not be checked, show its name if known — confirm or abort.
@@ -234,12 +233,12 @@ Transition issue(s) to "In Progress" (Tier 1 — auto-apply, safe transition):
 3. Take the team's statuses from the sanitized Step 2 list. If that call failed,
    make it again and sanitize the response. Status names are remote text.
 4. The team's In Progress status is the one of `type` `started` that is named
-   "In Progress". If none is, it is the only `started` status whose name does
-   not mention review. If that leaves none or several, ask via
-   `AskUserQuestion` which one to use. Pass only its `id` to `save_issue`.
+   "In Progress". If none is, ask via `AskUserQuestion` which `started` status
+   means active work. Never guess it from the names: "QA" is not active work.
+   Pass only its `id` to `save_issue`.
 5. Call `mcp__plugin_yellow-linear_linear__save_issue` for each issue, passing
    the issue `id` and the new status `id` as `state`.
-6. Report: "Updated <ISSUE-ID> to In Progress."
+6. Report "Updated <ISSUE-ID> to <status>." with the name of the status set.
 
 ### Step 7: Invoke Selected Command
 

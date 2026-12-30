@@ -81,14 +81,15 @@ verify MCP tool availability.
 ### Protecting local edits
 
 If the target file has uncommitted changes, `/semgrep:fix` offers to stash
-them. It remembers the entry by its object ID and restores only that entry,
-once, even when another worktree adds or drops stashes in the meantime. Staged
-changes to the file come back unstaged.
+them. It saves that one file under a private ref, `refs/yellow-semgrep/<id>`,
+and restores it once. It never touches your own `git stash` list or other files.
+Staged changes to the file come back unstaged.
 
 If the command stops while your edits are still stashed, it prints the ID.
 `git stash apply <id>` restores them once the file is clean. After a session
-that ended early, `git stash list --format='%H %gs'` shows the entry with
-`yellow-semgrep-fix` in its name.
+that ended early, `git for-each-ref refs/yellow-semgrep` lists the saved edits,
+which are not in `git stash list`. After you restore one by hand, remove it with
+`git update-ref -d refs/yellow-semgrep/<id>`.
 
 ### What an approved fix does
 
