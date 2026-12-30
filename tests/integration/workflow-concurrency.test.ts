@@ -130,12 +130,16 @@ describe('GitHub Actions workflow concurrency contracts', () => {
 
   it('runs exactly the listed workflows on pushes to main', () => {
     for (const [file, policy] of Object.entries(WORKFLOW_POLICIES)) {
-      const push = workflows.get(file)?.triggers.push as
-        | { branches?: string[] }
-        | undefined;
-      expect(push?.branches, `${file} push branches`).toEqual(
-        policy.pushMain ? ['main'] : undefined
+      const triggers = workflows.get(file)?.triggers ?? {};
+      // A bare `push:` has no branches either, so look for the key itself.
+      expect('push' in triggers, `${file} push trigger`).toBe(
+        policy.pushMain === true
       );
+      if (!policy.pushMain) continue;
+      expect(
+        (triggers.push as { branches?: string[] } | null)?.branches,
+        `${file} push branches`
+      ).toEqual(['main']);
     }
   });
 
@@ -199,6 +203,9 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         }
         expect(group as string, `${file} no ref fallback`).not.toContain(
           'github.ref'
+        );
+        expect(group as string, `${file} no per-commit identity`).not.toMatch(
+          /github\.(run_attempt|sha)|github\.event\.pull_request\.head\.sha/
         );
         expect(cancelInProgress, `${file} PR-only cancellation`).toBe(
           "${{ github.event_name == 'pull_request' }}"
