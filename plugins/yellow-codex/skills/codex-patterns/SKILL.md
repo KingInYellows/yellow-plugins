@@ -1,6 +1,7 @@
 ---
 name: codex-patterns
-description: "Canonical conventions for shelling out to the OpenAI Codex CLI. Use when authoring or modifying commands or agents that invoke codex exec — choosing flags, sandbox and approval modes, and parsing its output."
+# prettier-ignore
+description: "Use when writing or changing a command or agent that runs Codex, choosing codex exec flags, sandbox limits or approvals, or parsing its output."
 user-invocable: false
 ---
 
