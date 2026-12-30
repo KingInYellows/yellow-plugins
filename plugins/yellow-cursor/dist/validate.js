@@ -42,6 +42,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.validateRepoUrl = validateRepoUrl;
 exports.validateRef = validateRef;
 exports.validateModelId = validateModelId;
+exports.isAgentId = isAgentId;
 exports.validateAgentId = validateAgentId;
 exports.isRunId = isRunId;
 exports.validateRunId = validateRunId;
@@ -125,6 +126,13 @@ function validateModelId(input) {
     return input;
 }
 const AGENT_ID_RE = /^bc-[0-9a-f-]+$/i;
+/** The agent IDs that `status`, `cancel` and `follow-up` accept. */
+function isAgentId(input) {
+    return (typeof input === 'string' &&
+        input.length >= 4 &&
+        input.length <= 128 &&
+        AGENT_ID_RE.test(input));
+}
 function validateAgentId(input) {
     if (input.length < 4 || input.length > 128) {
         return (0, errors_js_1.throwAppError)('CURSOR_INVALID_INPUT', 'agent id must be 4-128 characters');
@@ -258,7 +266,9 @@ async function ensureContainedPathForWrite(rootDir, filePath) {
         await lstatRejectSymlink(resolvedFile);
         return;
     }
-    const segments = dirRel.split(path.sep).filter((segment) => segment.length > 0);
+    const segments = dirRel
+        .split(path.sep)
+        .filter((segment) => segment.length > 0);
     let current = resolvedRoot;
     for (const segment of segments) {
         current = path.join(current, segment);

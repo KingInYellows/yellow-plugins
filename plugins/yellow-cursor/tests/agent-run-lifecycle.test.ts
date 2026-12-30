@@ -55,7 +55,7 @@ describe('create-lazy / send-real semantics', () => {
     adapter.createImpl = async (options) => {
       createCalled = true;
       const state = {
-        agentId: 'bc-lazy-created',
+        agentId: 'bc-1a27',
         name: 'agent',
         summary: '',
         status: 'running' as const,
@@ -95,7 +95,7 @@ describe('create-lazy / send-real semantics', () => {
 
     expect(createCalled).toBe(true);
     // The agent WAS minted server-side even though the operation is reported as a failure.
-    expect(adapter.agents.has('bc-lazy-created')).toBe(true);
+    expect(adapter.agents.has('bc-1a27')).toBe(true);
   });
 });
 
@@ -309,7 +309,7 @@ describe('canonical agent-id resolution (live-verified server behavior)', () => 
     adapter.sendImpl = async (state) => {
       const run = {
         id: 'run-canon-1',
-        agentId: 'bc-server-canonical-0001',
+        agentId: 'bc-5e4e4-0001',
         status: 'running' as const,
         branches: [],
       };
@@ -318,7 +318,7 @@ describe('canonical agent-id resolution (live-verified server behavior)', () => 
     };
 
     const result = await delegate(deps, delegateArgs);
-    expect(result.agentId).toBe('bc-server-canonical-0001');
+    expect(result.agentId).toBe('bc-5e4e4-0001');
   });
 
   it('reconciles through the metadata idempotency marker when the run echoes the provisional id', async () => {
@@ -336,14 +336,14 @@ describe('canonical agent-id resolution (live-verified server behavior)', () => 
     adapter.listAgentsImpl = async () => ({
       items: [
         {
-          agentId: 'bc-other-agent-0000',
+          agentId: 'bc-07e4-0000',
           name: 'other',
           summary: '',
           archived: false,
           metadata: { yellowIdempotencyKey: 'someone-else' },
         },
         {
-          agentId: 'bc-server-canonical-0002',
+          agentId: 'bc-5e4e4-0002',
           name: 'ours',
           summary: '',
           archived: false,
@@ -353,7 +353,7 @@ describe('canonical agent-id resolution (live-verified server behavior)', () => 
     });
 
     const result = await delegate(deps, delegateArgs);
-    expect(result.agentId).toBe('bc-server-canonical-0002');
+    expect(result.agentId).toBe('bc-5e4e4-0002');
   });
 
   it('returns CURSOR_UNKNOWN_OUTCOME when reconciliation cannot resolve a canonical id', async () => {
@@ -370,7 +370,7 @@ describe('canonical agent-id resolution (live-verified server behavior)', () => 
     adapter.listAgentsImpl = async () => ({
       items: [
         {
-          agentId: 'bc-unrelated-agent-0000',
+          agentId: 'bc-0de4-0000',
           name: 'other',
           summary: '',
           archived: false,

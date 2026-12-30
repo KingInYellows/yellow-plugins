@@ -34,7 +34,7 @@ import type {
   SdkAdapter,
   SetupProbeResult,
 } from './types.js';
-import { isRunId } from './validate.js';
+import { isAgentId, isRunId } from './validate.js';
 
 type CursorSdkModule = typeof import('@cursor/sdk');
 
@@ -97,14 +97,12 @@ function hasId(value: unknown): value is string {
 type RunSource = 'send' | 'getRun';
 
 function invalidRun(run: SdkRun): AdapterError {
-  const agent = hasId(run?.agentId) ? { agentId: run.agentId } : {};
+  const agent = isAgentId(run?.agentId) ? { agentId: run.agentId } : {};
   return new AdapterError(
     'malformed_response',
     'Cursor returned a run without a valid run ID or status.',
     {
-      ...(typeof run?.requestId === 'string'
-        ? { requestId: run.requestId }
-        : {}),
+      ...optionalString('requestId', run?.requestId),
       ...(hasId(run?.id) ? { run: { runId: run.id, ...agent } } : {}),
     }
   );
@@ -141,11 +139,19 @@ function toAdapterRun(run: SdkRun, source: RunSource): AdapterRun {
     return {
       ...identity,
       branches: [],
-      ...(typeof run.requestId === 'string'
-        ? { requestId: run.requestId }
-        : {}),
+      ...optionalString('requestId', run.requestId),
     };
   }
+}
+
+/** The SDK's types do not bind the server, so keep an optional field only if it is a string. */
+function optionalString<K extends string>(
+  key: K,
+  value: unknown
+): { [P in K]?: string } {
+  return (typeof value === 'string' ? { [key]: value } : {}) as {
+    [P in K]?: string;
+  };
 }
 
 function runDetails(
@@ -153,15 +159,15 @@ function runDetails(
 ): Omit<AdapterRun, 'id' | 'agentId' | 'status'> {
   const branches = (run.git?.branches ?? []).map((branch) => ({
     repoUrl: branch.repoUrl,
-    ...(branch.branch !== undefined ? { branch: branch.branch } : {}),
-    ...(branch.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+    ...optionalString('branch', branch.branch),
+    ...optionalString('prUrl', branch.prUrl),
   }));
   return {
     branches,
-    ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
-    ...(run.result !== undefined ? { result: run.result } : {}),
-    ...(run.error !== undefined ? { errorMessage: run.error.message } : {}),
-    ...(run.model?.id !== undefined ? { model: run.model.id } : {}),
+    ...optionalString('requestId', run.requestId),
+    ...optionalString('result', run.result),
+    ...optionalString('errorMessage', run.error?.message),
+    ...optionalString('model', run.model?.id),
     ...(run.createdAt !== undefined
       ? { createdAt: new Date(run.createdAt).toISOString() }
       : {}),

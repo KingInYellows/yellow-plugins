@@ -65,11 +65,9 @@ function hasId(value) {
     return typeof value === 'string' && value.trim().length > 0;
 }
 function invalidRun(run) {
-    const agent = hasId(run?.agentId) ? { agentId: run.agentId } : {};
+    const agent = (0, validate_js_1.isAgentId)(run?.agentId) ? { agentId: run.agentId } : {};
     return new errors_js_1.AdapterError('malformed_response', 'Cursor returned a run without a valid run ID or status.', {
-        ...(typeof run?.requestId === 'string'
-            ? { requestId: run.requestId }
-            : {}),
+        ...optionalString('requestId', run?.requestId),
         ...(hasId(run?.id) ? { run: { runId: run.id, ...agent } } : {}),
     });
 }
@@ -100,24 +98,26 @@ function toAdapterRun(run, source) {
         return {
             ...identity,
             branches: [],
-            ...(typeof run.requestId === 'string'
-                ? { requestId: run.requestId }
-                : {}),
+            ...optionalString('requestId', run.requestId),
         };
     }
+}
+/** The SDK's types do not bind the server, so keep an optional field only if it is a string. */
+function optionalString(key, value) {
+    return (typeof value === 'string' ? { [key]: value } : {});
 }
 function runDetails(run) {
     const branches = (run.git?.branches ?? []).map((branch) => ({
         repoUrl: branch.repoUrl,
-        ...(branch.branch !== undefined ? { branch: branch.branch } : {}),
-        ...(branch.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+        ...optionalString('branch', branch.branch),
+        ...optionalString('prUrl', branch.prUrl),
     }));
     return {
         branches,
-        ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
-        ...(run.result !== undefined ? { result: run.result } : {}),
-        ...(run.error !== undefined ? { errorMessage: run.error.message } : {}),
-        ...(run.model?.id !== undefined ? { model: run.model.id } : {}),
+        ...optionalString('requestId', run.requestId),
+        ...optionalString('result', run.result),
+        ...optionalString('errorMessage', run.error?.message),
+        ...optionalString('model', run.model?.id),
         ...(run.createdAt !== undefined
             ? { createdAt: new Date(run.createdAt).toISOString() }
             : {}),

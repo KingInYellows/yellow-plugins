@@ -296,6 +296,14 @@ export function findByIdempotencyKey(
   return index[idempotencyKey];
 }
 
+/** Every record for an agent. A follow-up can sit beside an unresolved launch. */
+export function recordsForAgent(
+  index: AgentIndex,
+  agentId: string
+): AgentRecord[] {
+  return Object.values(index).filter((record) => record.agentId === agentId);
+}
+
 export function findByAgentId(
   index: AgentIndex,
   agentId: string
@@ -316,6 +324,11 @@ export const TERMINAL_AGENT_STATUSES = new Set([
 ]);
 /** Local-only bookkeeping statuses that are neither a live SDK status nor terminal. */
 export const LOCAL_ONLY_STATUSES = new Set(['pending-launch', 'unknown']);
+
+/** The launch's outcome is not settled, so its record must keep its key and IDs. */
+export function isUnresolved(record: AgentRecord): boolean {
+  return LOCAL_ONLY_STATUSES.has(record.status);
+}
 
 export function isTerminalStatus(status: string): boolean {
   return TERMINAL_AGENT_STATUSES.has(status);
