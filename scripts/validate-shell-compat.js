@@ -1723,40 +1723,24 @@ function badMktempWord(content, start) {
   arg.lastIndex = start;
   let match;
   while ((match = arg.exec(content))) {
-    if (match[1].startsWith('#')) {
-      // A backslash does not continue a comment, so stop at its first newline.
-      const hash = arg.lastIndex - match[1].length;
-      const newline = content.indexOf('\n', hash);
-      const end = newline < 0 ? content.length : newline;
-      // The `#` can be inside quoted text, even text opened on an earlier line.
-      // Code can follow it on this line only after a closing quote.
-      const quoted = /["']/.test(content.slice(hash, end));
-      return { word: '', commentEnd: quoted ? 0 : end };
-    }
+    if (match[1].startsWith('#')) break;
     const word = unquoteWord(match[1]);
     if (
       (/X{3,}[^X]/.test(word) && !/X{3,}$/.test(word)) ||
       /^--suffix\b/.test(word)
     ) {
-      return { word, commentEnd: 0 };
+      return word;
     }
   }
-  return { word: '', commentEnd: 0 };
+  return '';
 }
 
 function lintMktempTemplates(content, rel) {
   const findings = [];
-  // In a shell file, skip the rest of a trailing comment. In Markdown a `#`
-  // can be prose, with a real example after it.
-  const shell = !rel.endsWith('.md');
-  let skipTo = 0;
+  // An example inside a comment is still checked. Skipping comments needs the
+  // full quote state, and a wrong guess hides a real call.
   for (const call of content.matchAll(/\bmktemp(?=[ \t\\])/g)) {
-    if (call.index < skipTo) continue;
-    const { word, commentEnd } = badMktempWord(
-      content,
-      call.index + call[0].length
-    );
-    if (shell) skipTo = commentEnd;
+    const word = badMktempWord(content, call.index + call[0].length);
     if (!word) continue;
     const line = content.slice(0, call.index).split('\n').length;
     findings.push({

@@ -132,18 +132,12 @@ describe('SHC-011 mktemp templates', () => {
     expect(details(text)).toEqual([]);
   });
 
-  it('skips the rest of a trailing comment in shell files only', () => {
-    const text =
-      'mktemp /tmp/a-XXXXXX # old: mktemp /tmp/a-XXXXXX.txt\nmktemp b-XXXXXX.md';
-    expect(details(text, 'plugins/p/x.sh')).toEqual(['2:b-XXXXXX.md']);
-    expect(details(text)).toEqual(['1:/tmp/a-XXXXXX.txt', '2:b-XXXXXX.md']);
-  });
-
   it.each([
     ["printf '%s\\n' 'mktemp # example'; mktemp /tmp/b-XXXXXX.txt", 1],
     ['echo "it\'s mktemp # here"; mktemp /tmp/b-XXXXXX.txt', 1],
     ['echo "label\nmktemp # example"; mktemp /tmp/b-XXXXXX.txt', 2],
     ["echo 'label\nmktemp # example'; mktemp /tmp/b-XXXXXX.txt", 2],
+    ['echo "mktemp # $(mktemp /tmp/b-XXXXXX.txt)\n"', 1],
   ])('checks a call after a quoted hash: %s', (text, line) => {
     expect(details(text, 'plugins/p/x.sh')).toEqual([
       `${line}:/tmp/b-XXXXXX.txt`,
