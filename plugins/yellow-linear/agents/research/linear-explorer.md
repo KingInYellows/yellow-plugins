@@ -1,6 +1,7 @@
 ---
 name: linear-explorer
-description: "Deep search and analysis of Linear backlog. Use when user asks to search, analyze, or explore Linear issues, projects, or backlog. Also use when user says \"search linear\", \"has anyone reported\", \"find similar issues\", \"is this a duplicate\", \"what's in the backlog\", or \"related issues\"."
+# prettier-ignore
+description: "Search Linear projects, issues or backlog for duplicates, related reports and patterns."
 model: haiku
 effort: medium
 skills:

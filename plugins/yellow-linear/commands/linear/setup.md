@@ -1,7 +1,7 @@
 ---
 name: linear:setup
 # prettier-ignore
-description: "Validate Linear MCP availability and first-use OAuth readiness. Use when first installing the plugin, after clearing auth, or when Linear tools stop working."
+description: "Check Linear MCP and OAuth on first use, after clearing auth or when Linear tools fail."
 argument-hint: ''
 allowed-tools:
   - Bash

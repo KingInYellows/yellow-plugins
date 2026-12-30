@@ -1,6 +1,7 @@
 ---
 name: linear-issue-loader
-description: "Auto-load Linear issue context from branch name. Use when user is working on a branch whose name contains a Linear issue identifier (e.g., ENG-123, feat/ENG-123-auth-flow). Also use when user says \"load issue\", \"get context\", \"what's this issue about\", or asks for background on a Linear issue."
+# prettier-ignore
+description: "Load Linear issue background on request or from a branch containing an issue ID such as ENG-123."
 model: haiku
 effort: low
 skills:
