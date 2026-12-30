@@ -141,6 +141,14 @@ The job uses a fresh Claude configuration directory for each run.
    Retries require a fresh dispatch with new approval. Unset
    `CLAUDE_MANUAL_ENABLED` to block future runs.
 
+### `/flow:work` rescue after a failed edit
+
+Undo checks that the worktree and branch still match. With a detached
+HEAD, it requires the original commit even if both commits have identical
+files. If a proposed edit now points to a symlink or directory, undo stops.
+This includes edits the rescue never reached. Review the applied changes
+before reversing any by hand.
+
 ### `/worktree:restack` recovery
 
 `--abort` and `--continue` act only on the worktrees the run recorded: the run

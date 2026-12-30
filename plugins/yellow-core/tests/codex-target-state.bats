@@ -279,16 +279,47 @@ CASES
   check 'target unchanged'
 }
 
+undo() { # undo <expected output>
+  run node "$CORE/lib/codex-target-state.js" undo "$PLACE" "$TMP/operations"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$1" ]
+}
+
+@test "undo stays with the original detached commit even if both trees are identical" {
+  codex 2.0.0
+  active 2.0.0
+  git -c user.name=Fixture -c user.email=test@example.invalid commit -q --allow-empty -m 'test: same tree'
+  git checkout -q --detach
+  PLACE="$(node "$CORE/lib/codex-target-state.js" place | head -1)"
+  echo blue >color.txt
+  undo 'undo allowed'
+  git checkout -q --detach HEAD^
+  undo 'undo refused: the worktree, branch or detached commit changed.'
+  [ "$(cat color.txt)" = blue ]
+}
+
+@test "undo refuses a detached commit that Git cannot resolve" {
+  git checkout -q --detach
+  # Point this disposable repository at a missing object of the right ID length.
+  git rev-parse HEAD | tr '0-9a-f' 1 >.git/HEAD.tmp
+  mv .git/HEAD.tmp .git/HEAD
+  undo 'undo refused: the detached commit could not be read.'
+}
+
+@test "undo refuses an edited file replaced by a link or directory" {
+  mv color.txt "$TMP/saved"
+  ln -s "$TMP/saved" color.txt
+  undo 'undo refused: "color.txt" is not a regular file.'
+  rm color.txt
+  mkdir color.txt
+  undo 'undo refused: "color.txt" is not a regular file.'
+}
+
 @test "undo is refused when an edited file moved behind a link or the branch changed" {
   mkdir dir
   echo x >dir/a.txt
   operations 'edit dir/a.txt' 'create new.txt' 'delete color.txt'
-  undo() { # undo <expected output>
-    run node "$CORE/lib/codex-target-state.js" undo "$PLACE" "${2:-$TMP/operations}"
-    echo "$output"
-    [ "$status" -eq 0 ]
-    [ "$output" = "$1" ]
-  }
   # A new file that exists and a deleted one that is gone are the applied state.
   echo x >new.txt
   rm color.txt
@@ -301,7 +332,7 @@ CASES
   rm dir
   mv "$TMP/elsewhere" dir
   git checkout -q -b other
-  undo 'undo refused: another branch or worktree is checked out.'
+  undo 'undo refused: the worktree, branch or detached commit changed.'
   git checkout -q -
   run node "$CORE/lib/codex-target-state.js" undo "$PLACE" "$TMP/none"
   [[ "$output" == 'undo refused: '* ]]
