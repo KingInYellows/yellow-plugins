@@ -263,6 +263,10 @@ Conflicting claims can prevent verified replay and still match an unscoped
 ID. When merging into a pending ID after a failed lookup, keep the higher
 severity and record the group's lower value in `reported_severity` alongside
 the new reviewers. Check both the folded severity and the merge-blocking count.
+On a machine that has no Universal Ctags at all, no later lookup will succeed.
+Let a finding whose scope was never verified take the lower severity there.
+Require proof of that state (no command, no `timeout`, or another program's
+banner or usage error), and treat every other failure as an outage.
 
 During an outage, distinct claims can share an unscoped fingerprint.
 Keep a line match provisional until the

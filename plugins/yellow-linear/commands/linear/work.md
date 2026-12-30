@@ -81,7 +81,8 @@ For each resolved issue ID:
    - **`completed`, `canceled` or `duplicate`:** Warn "Issue appears already
      handled" — confirm via `AskUserQuestion` or abort.
    - **`started`, but not named "In Progress":** Warn "Issue is in <status> and
-     may already have a PR in review" — confirm or abort.
+     may already have a PR in review", and name the assignee if it is someone
+     else — confirm or abort.
    - **In Progress, assigned to someone else:** Warn "Issue is in
      progress and assigned to [name]" — confirm or abort.
    - **Status or type not found, or the list call failed:** Say that the status
@@ -225,8 +226,8 @@ Present options via `AskUserQuestion`:
 
 Transition issue(s) to "In Progress" (Tier 1 — auto-apply, safe transition):
 
-1. Take the team's statuses from the sanitized Step 2 list. If that call failed,
-   make it again and sanitize the response. Status names are remote text.
+1. Call `mcp__plugin_yellow-linear_linear__list_issue_statuses` again for each
+   team and sanitize the response. Status names are remote text and can change.
 2. The team's In Progress status is the one of `type` `started` that is named
    "In Progress". If none is, ask via `AskUserQuestion` which `started` status
    means active work. Never guess it from the names: "QA" is not active work.
