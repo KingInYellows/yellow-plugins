@@ -211,6 +211,358 @@ GT
   [ -z "$(saved)" ]
 }
 
+# Usage: git_does WORDS COMMANDS: run COMMANDS once, right before that git command.
+git_does() {
+  local real
+  real="$(command -v git)"
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
+#!/usr/bin/env bash
+if [[ " \$* " == *" $1 "* ]] && mkdir "$BATS_TEST_TMPDIR/done" 2>/dev/null; then $2; fi
+exec '$real' "\$@"
+GT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+}
+
+leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
+
+@test "stash leaves the file alone when another version is staged while it is saved" {
+  printf 'mine\n' >> src/app.py
+  git_does update-ref 'printf "staged\\n" > "$TMPDIR/s"; git update-index --cacheinfo "100755,$(git hash-object -w "$TMPDIR/s"),src/app.py"'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(git show :src/app.py)" = staged ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "stash never overwrites a save made while the file is being cleaned" {
+  printf 'mine\n' >> src/app.py
+  git_does checkout-index 'echo newer > src/app.py'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is there again'*"git show $(saved):src/app.py"* ]]
+  [ "$(cat src/app.py)" = newer ]
+  # Both versions of the edits are still there.
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+  [ "$(git show "$(saved):src/app.py" | tail -n 1)" = mine ]
+}
+
+@test "stash puts back a file that is saved just before it is moved" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  printf '#!/usr/bin/env bash\n[ "$1" = -n ] || echo newer >> src/app.py\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(tail -n 2 src/app.py)" = $'mine\nnewer' ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "stash names the earlier version when the file is saved twice" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  printf '#!/usr/bin/env bash\n%s "$@" || exit\n[ "$1" = -n ] || { echo late >> "$3"; echo newer > src/app.py; }\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"saved twice"*"$(leftovers)"* ]]
+  [ "$(cat src/app.py)" = newer ]
+  [ "$(tail -n 1 "$(leftovers)")" = late ]
+}
+
+@test "a save or a folder in the way of a stash does not unstage the edits" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  local blob
+  blob="$(git rev-parse :src/app.py)"
+  git_does checkout-index 'mkdir src/app.py'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is there again'*"$(saved)"*"$(leftovers)"* ]]
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+  [ "$(git rev-parse :src/app.py)" = "$blob" ]
+}
+
+@test "stash refuses a symbolic link" {
+  ln -sf ../other.py src/app.py
+  refused 'not a regular file' stash src/app.py
+  [ -z "$(saved)" ]
+}
+
+@test "the same edits stashed twice in one second keep both old files" {
+  export GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'
+  printf 'mine\n' >> src/app.py
+  for _ in 1 2; do
+    run --separate-stderr fix stash src/app.py
+    run --separate-stderr fix unstash "$(value stash)"
+    [ "$output" = 'restored: yes' ]
+  done
+  [ "$(leftovers | wc -l)" -eq 2 ]
+}
+
+@test "a folder that appears during the rollback does not swallow the file" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  git_does checkout-index 'exit 1'
+  printf '#!/usr/bin/env bash\n[ "$1" != -n ] || mkdir src/app.py 2>/dev/null\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git" "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is there again'*"$(saved)"*"$(leftovers)"* ]]
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+  [ -z "$(ls src/app.py)" ]
+}
+
+@test "a file name that ends in a space comes back" {
+  cp src/app.py 'src/a ' && git add -A && git commit -qm more
+  printf 'mine\n' >> 'src/a '
+  run --separate-stderr fix stash 'src/a '
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 'src/a ')" = mine ]
+}
+
+@test "stash refuses when the git directory is on another filesystem" {
+  printf 'mine\n' >> src/app.py
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ln"
+  # Two mount points that end in the same word, then a df that fails.
+  printf '#!/usr/bin/env bash\ncase "$3" in *.git*) at="/mnt/git disk" ;; *) at="/mnt/work disk" ;; esac\nprintf "head\\nfs 1 1 1 1%%%% %%s\\n" "$at"\n' > "$BATS_TEST_TMPDIR/bin/df"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ln" "$BATS_TEST_TMPDIR/bin/df"
+  refused 'another filesystem' stash src/app.py
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/df"
+  refused 'another filesystem' stash src/app.py
+  [ -z "$(saved)$(leftovers)" ]
+  # A filesystem without hard links is fine.
+  rm "$BATS_TEST_TMPDIR/bin/df"
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+}
+
+@test "edits outside the sparse checkout are never lost" {
+  mkdir docs && echo doc > docs/a && git add docs && git commit -qm docs
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git sparse-checkout set docs
+  # With the file there again, Git removes it instead of restoring the edits.
+  mkdir -p src && git show HEAD:src/app.py > src/app.py && chmod 755 src/app.py
+  git update-index --no-skip-worktree src/app.py
+  run fix unstash "$entry"
+  [ "$status" -eq 1 ]
+  [ "$(saved)" = "$entry" ]
+  [[ "$output" == *'sparse checkout'* ]]
+  git sparse-checkout disable && git checkout -q -- src/app.py
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+}
+
+@test "a stash that fails leaves staged edits staged" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  git_does checkout-index 'exit 1'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [ "$(git status --porcelain)" = 'M  src/app.py' ]
+}
+
+@test "without git merge-tree, unstash restores only onto an unchanged file" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  git_does merge-tree 'exit 129'
+  refused 'needs Git 2.38' unstash "$entry"
+  clean
+  git reset -q --hard HEAD^
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+}
+
+@test "a stash stopped halfway puts the file back" {
+  printf 'mine\n' >> src/app.py
+  # The script is the parent of the stand-in for git.
+  git_does checkout-index 'kill -TERM "$PPID"; exit 1'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "a save into the file an editor had open is reported by unstash" {
+  printf 'mine\n' >> src/app.py
+  exec 7>> src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  clean
+  printf 'late\n' >&7
+  exec 7>&-
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'restored: yes\nkept: the file was saved again'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(tail -n 1 "$(leftovers)")" = late ]
+}
+
+@test "stash puts the file back when it cannot be cleaned" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  git_does reset 'touch .git/index.lock'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git" .git/index.lock
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'could not be cleaned'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ] && [ -x src/app.py ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "unstash works only in the worktree that saved the edits" {
+  git worktree add -q -b side "$BATS_TEST_TMPDIR/side"
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  cd "$BATS_TEST_TMPDIR/side"
+  refused 'saved in another worktree' unstash "$entry"
+  clean
+  cd "$BATS_TEST_TMPDIR/repo"
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  # The old file is kept: an editor may still write to it.
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+}
+
+@test "unstash leaves the file and the index alone when the staged version overlaps or is gone" {
+  sed 's/eval/mine/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry before
+  entry="$(value stash)"
+  sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git add src/app.py
+  before="$(git ls-files -s)"
+  refused 'overlap the current version of src/app.py' unstash "$entry"
+  [ "$(git ls-files -s)" = "$before" ]
+  git rm -q --cached src/app.py
+  refused 'no longer tracks src/app.py' unstash "$entry"
+  [ "$(git ls-files -s)" = "$(git ls-files -s other.py)" ]
+  [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash does not follow a rename into another file" {
+  seq 20 > src/app.py && git commit -qam longer
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git mv src/app.py src/new.py
+  run fix unstash "$entry"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'no longer tracks src/app.py'* ]]
+  [ "$(git status --porcelain)" = 'R  src/app.py -> src/new.py' ]
+  [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash finds a path that git log would re-encode" {
+  git config i18n.logOutputEncoding gbk
+  cp src/app.py 'src/é.py' && git add -A && git commit -qm more
+  printf 'mine\n' >> 'src/é.py'
+  run --separate-stderr fix stash 'src/é.py'
+  [ "$status" -eq 0 ]
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 'src/é.py')" = mine ]
+}
+
+@test "unstash restores edits where the repository or file name is not UTF-8" {
+  local dir="$BATS_TEST_TMPDIR/"$'r\xe9po' file=$'src/\xe9.py' entry
+  mv "$BATS_TEST_TMPDIR/repo" "$dir" 2>/dev/null || skip 'the filesystem takes only UTF-8 names'
+  cd "$dir"
+  git mv src/app.py "$file" && git commit -qm rename
+  printf 'mine\n' >> "$file"
+  run --separate-stderr fix stash "$file"
+  [ "$status" -eq 0 ]
+  entry="$(value stash)"
+  clean
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 "$file")" = mine ]
+}
+
+@test "unstash keeps edits that a merge driver drops" {
+  git config merge.ours.driver true
+  echo '*.py merge=ours' > .git/info/attributes
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'changed nothing in src/app.py' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
+  [ "$(git show "$entry:src/app.py" | tail -n 1)" = mine ]
+  # Also with a newer edit in the file.
+  printf 'newer\n' >> src/app.py
+  refused 'changed nothing in src/app.py' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash is done when the committed fix already is the stashed version" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  printf 'mine\n' >> src/app.py
+  git commit -qam same
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ -z "$(saved)" ]
+}
+
+@test "unstash follows the merge attributes of the file" {
+  printf '*.py -merge\n' > .gitattributes
+  git add .gitattributes && git commit -qm attributes
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'overlap the current version' unstash "$entry"
+  clean
+}
+
+@test "unstash leaves the fix alone when the edits overlap it" {
+  sed 's/eval/mine/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'overlap the current version of src/app.py' unstash "$entry"
+  # No conflict markers and no unmerged index, so the next fix can be committed.
+  clean
+  [ "$(saved)" = "$entry" ]
+}
+
 @test "unstash works after the approved fix is committed" {
   printf 'mine\n' >> src/app.py
   run --separate-stderr fix stash src/app.py

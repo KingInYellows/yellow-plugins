@@ -365,6 +365,12 @@ seed_verified_site() {
   fold | jq -e '.merge_blocking == 1'
   CTAGS_BANNER=silent CTAGS_VERSION_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
   fold | jq -e '.merge_blocking == 1'
+  # Universal Ctags that rejects the field probe is still Universal Ctags.
+  CTAGS_FIELD='usage: ctags [options]' CTAGS_FIELDS_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
+  # The same banner proves nothing when the probe was stopped.
+  CTAGS_BANNER='usage: ctags' CTAGS_VERSION_MODE=stall RL_CTAGS_TIMEOUT=0.5 observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
   # Exuberant Ctags has another banner. BSD ctags exits with a usage error.
   for mode in 'Exuberant Ctags 5.8:ok' 'usage: ctags [-BFTaduwvx]:fail'; do
     observe "$head" "[$blocker]" >/dev/null

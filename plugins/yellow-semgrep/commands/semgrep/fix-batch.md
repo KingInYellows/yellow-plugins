@@ -168,5 +168,6 @@ Run /semgrep:fix-batch to continue with remaining findings.
 | Network failure mid-batch | Report progress, suggest re-running |
 | User aborts | Report progress, list remaining |
 | Individual fix fails | Log failure, ask [Skip] [Abort batch] |
+| Stashed edits not restored | They are kept. Name the ID now and in the summary, continue batch |
 | Triage POST partial failure | Report per-finding, continue batch |
 | Rate limit (429) | Wait 60s, retry once, continue |

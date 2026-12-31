@@ -174,6 +174,8 @@ CI, so a break does not block a PR). The wrapper also unsets an empty
 - **Dirty files** — `start` refuses a dirty target. `semgrep-fix.sh stash` and
   `unstash` keep the user's edits to that one file under
   `refs/yellow-semgrep/<id>`, because linked worktrees share one stash list.
+  An entry names its worktree, and `unstash` never leaves conflict markers.
+  Without `git merge-tree --write-tree` (Git 2.38) it refuses once the file changed.
   Never use `git stash push` or `pop` here. Staged changes come back unstaged.
 
 - **SAST only** — SCA/dependency findings not supported in v1 (different fix
