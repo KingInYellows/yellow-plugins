@@ -147,9 +147,10 @@ A **control** (`controls/<id>.json`, schema `schema/control.schema.json`) is a
 merged PR with no later revert, fix, bot P1 or post-merge CI failure against it:
 `{id, repo, base, head, tier, source}`. Any Important finding on a control is a
 false positive; the FP rate is controls with at least one over controls graded.
-Seven merged-PR controls ship (picked 2026-11-05): three high, three medium and
-one low tier. Each was reviewed by the bots with no P1 and has no later fix or
-revert touching its files.
+Six merged-PR controls ship (picked 2026-11-05): three high, two medium and one
+low tier. When picked, each had been reviewed by the bots with no P1 and had no
+later fix or revert touching its files. A control that turns out to have a real
+bug leaves the set: #1435 is now the case `1435-backfill-priority-guess`.
 
 A **synthetic control** (`controls/synthetic/<id>.json`, schema
 `schema/synthetic.schema.json`, plus `controls/synthetic/<id>.patch`) is a clean
@@ -169,7 +170,7 @@ row's id.
 
 `cases/examples/` holds two files marked `"example": true` that only show the
 format. Their SHAs are made up; `prepare` loads them only with `--examples` and
-a real case must never set `example`. The December 24 corpus has 22 confirmed
+a real case must never set `example`. The December 31 corpus has 27 confirmed
 cases. Six of them (`1645-`, `1648-`, `1649-runs-`, `2079-`, `2127-`, `2196-`)
 point at intermediate PR commits that are not on `main`; if `prepare` says a
 commit is missing, fetch it by SHA (`git fetch origin <sha>`).
@@ -511,7 +512,7 @@ expanded the following **requested** eval rosters. No row excluded a reviewer.
 ### Promotion remains gated
 
 Run the [eval gate](../../../CONTRIBUTING.md#eval-gate) at a fixed revision with
-22 incidents (25 goldens) and 10 controls. Register the two baseline rates,
+27 incidents (30 goldens) and 9 controls. Register the two baseline rates,
 noise floor, pass bar, repetitions and result directory in the PR before editing
 the default. The single December 10 pass omitted the new yellow-goal case. It
 cannot establish the floor. Use separate directories for each repetition.

@@ -1,0 +1,23 @@
+{
+  "id": "2174-finish-clears-untried-entries",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2174,
+  "base": "7167cc14a067a31f9228f52fe0431a9326ee1bad",
+  "head": "d11da9c5d1f304bd5ff70d0dcc58be374671636a",
+  "lane": "correctness",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-ruvector/agents/ruvector/memory-manager.md",
+      "line": 119,
+      "match": [
+        "finish|clear|delet|drop|discard|remov|\\blos(?:t|es?|ing)\\b",
+        "(?:never|not|n't) (?:yet |actually |been )*(?:tried|try|process|reach|attempt|handled|read\\b)|untried|unprocessed|unattempted|(?:partway|halfway|midway|part of|partial|interrupt|truncat|stop(?:s|ped)? early).{0,80}\\bentr(?:y|ies)\\b"
+      ]
+    }
+  ],
+  "source": "script side fixed after merge by #2339 (e94bb69b); the agent does not use the new option yet (CLAUDE-516)",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-31",
+  "notes": "finish clears every entry not named as failed, so a flush that stops partway deletes entries it never tried. The agent reads the entries at line 109 and calls finish at 125 to 128; line 119 keeps both inside the line window. The script half is queue-flush.sh:132. Review-gate run 51357184438 on the PR head found it at line 109 but rated it P2."
+}

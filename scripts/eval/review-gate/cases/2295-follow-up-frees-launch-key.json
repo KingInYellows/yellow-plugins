@@ -1,0 +1,23 @@
+{
+  "id": "2295-follow-up-frees-launch-key",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2295,
+  "base": "e11b6a957e950d40e38739f14b36ca9549b3b99e",
+  "head": "07669e73173f62d6b95f9045a74be9fbc7dbd390",
+  "lane": "correctness",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-cursor/src/runtime.ts",
+      "line": 656,
+      "match": [
+        "overwr(?:it|ot)|replac|clobber|releas|\\bfree(?:s|d|ing)?\\b|eras|settl|\\blos(?:t|es?|ing)\\b|\\bdrop",
+        "(?:unknown|uncertain|unresolved|ambiguous|pending|unconfirmed)[- '\u2019`\\\"\\w]{0,12}(?:launch|record|key|reservation)|reserv|relaunch|second (?:launch|agent)|(?:duplicate|double)[- ](?:launch|agent)|launch(?:'s|es)? (?:record|evidence|(?:idempotency )?key)"
+      ]
+    }
+  ],
+  "source": "fixed after merge by #2342 (8e26b4ab, CLAUDE-566)",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-31",
+  "notes": "followUp looks the record up by agent ID and writes the new run over it, so a launch with an unknown outcome loses its evidence and its key can launch a second agent. Review-gate run 52826329640 on the PR head raised this only for cancel and archive (runtime.ts:933, P2), which is a different place."
+}

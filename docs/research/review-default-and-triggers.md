@@ -46,7 +46,7 @@ child message. Progress events alone miss usage.
 
 ## Prepared comparisons
 
-The current manifest contains 22 incidents with 25 golden findings and ten
+The December 24 manifest contains 22 incidents with 25 golden findings and ten
 controls. The two prepared arms match on all 31 in-repository inputs, including
 diff bytes, policy revision, advisory selection, effective risk and checkout.
 The external incident `153-post-reap-group-kill` is outside this check. No

@@ -1,0 +1,23 @@
+{
+  "id": "2340-stash-overwrites-late-save",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2340,
+  "base": "8e26b4ab7f28781c3baa57f4445459e4a4766f24",
+  "head": "b24317fdd921b96aef429ba901c8a6d40e9ff3d3",
+  "lane": "correctness",
+  "tier": "high",
+  "golden": [
+    {
+      "file": "plugins/yellow-semgrep/lib/semgrep-fix.sh",
+      "line": 120,
+      "match": [
+        "overwrit|clobber|\\blos(?:t|es?|ing)\\b|discard|destroy|wip(?:e|ing)|\\brace|TOCTOU",
+        "(?:sav|edit|writ|chang|modif)\\w*\\b.{0,80}(?:\\bbetween\\b|\\bduring\\b|\\bwhile (?:it|the|stash)|before (?:the )?`?(?:git )?checkout|after the (?:\\w+[- ]){0,2}(?:check|comparison|diff)\\b)|concurrent|TOCTOU|race (?:condition|window)"
+      ]
+    }
+  ],
+  "source": "fixed after merge by #2350 (4e0519db, CLAUDE-578)",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-31",
+  "notes": "stash checks the file, then runs git checkout. A save in between is overwritten and is not in the saved entry. Review-gate run 52865790241 on the PR head reported it three times; the merged finding was rated a Nit and cut by the nit cap."
+}

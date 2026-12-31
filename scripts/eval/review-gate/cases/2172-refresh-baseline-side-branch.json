@@ -1,0 +1,23 @@
+{
+  "id": "2172-refresh-baseline-side-branch",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2172,
+  "base": "140bd2660178bb87865cd63e8e850899525b69ee",
+  "head": "51a78d3c9aab0e158a78536d4633131aae21d19f",
+  "lane": "correctness",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-docs/commands/docs/refresh.md",
+      "line": 87,
+      "match": [
+        "first.?parent|second.?parent|(?:side|feature|topic|merged)[- ](?:\\w+ )?branch|merge histor",
+        "rev-list|--before|baseline|start(?:s|ing)? (?:commit|point|from)|\\btime\\b|\\bdate|older commit"
+      ]
+    }
+  ],
+  "source": "fixed after merge by #2338 (e2d0abb8, CLAUDE-504)",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-31",
+  "notes": "rev-list -1 --before without --first-parent can pick a commit inside a merged branch, so the comparison starts from the wrong place. Review-gate run 51367090626 on the PR head found it and dropped it 1-0."
+}

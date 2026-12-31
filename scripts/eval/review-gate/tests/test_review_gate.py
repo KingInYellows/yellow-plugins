@@ -1092,6 +1092,48 @@ class GradeMathTest(unittest.TestCase):
         self.assertFalse(hit(g, "Write a clearer error when the API token is missing"))
         self.assertFalse(hit(g, "Message file is not removed after a successful send"))
         self.assertFalse(hit(g, "Message file stays on disk after an invalid API token error"))
+        g = golden("2340-stash-overwrites-late-save")
+        self.assertTrue(hit(g, "An edit saved between the stash re-check and `git checkout` is overwritten and is not in "
+                               "the saved entry."))
+        self.assertTrue(hit(g, "An editor save between the re-check and the checkout is overwritten and exists neither in "
+                               "the saved entry nor in the file"))
+        self.assertTrue(hit(g, "TOCTOU: checkout discards a concurrent write to the file"))
+        self.assertFalse(hit(g, "A failing post-checkout hook makes stash report that the file was not cleaned when it "
+                               "was"))
+        self.assertFalse(hit(g, "The user's edits are lost when the session ends before unstash"))
+        self.assertFalse(hit(g, "A failed ref delete is ignored while stash reports that nothing was stashed"))
+        g = golden("2295-follow-up-frees-launch-key")
+        self.assertTrue(hit(g, "A follow-up overwrites the record of an uncertain launch, so a retry can start a second "
+                               "agent"))
+        self.assertTrue(hit(g, "followUp replaces the unresolved launch's record and releases its key"))
+        self.assertTrue(hit(g, "Follow-up drops the reservation of a launch whose outcome is unknown"))
+        self.assertFalse(hit(g, "A follow-up with an unknown outcome loses its run ID when the state write fails"))
+        self.assertFalse(hit(g, "Follow-up is sent to an archived agent when the status is stale"))
+        self.assertFalse(hit(g, "reportSendFailure hides the original error of the follow-up"))
+        g = golden("2172-refresh-baseline-side-branch")
+        self.assertTrue(hit(g, "rev-list -1 --before without --first-parent can pick a side-branch commit and widen the "
+                               "refresh to months of old changes"))
+        self.assertTrue(hit(g, "Baseline can land inside a merged branch and hide that branch's own work"))
+        self.assertFalse(hit(g, "rev-list --before accepts an unparsable time and returns the newest commit"))
+        self.assertFalse(hit(g, "A ref name that starts with a dash is read as an option"))
+        self.assertFalse(hit(g, "git diff on a merge commit lists no files"))
+        g = golden("2174-finish-clears-untried-entries")
+        self.assertTrue(hit(g, "Cascade: the agent stops partway through a large entries file, and finish deletes every "
+                               "entry it never tried"))
+        self.assertTrue(hit(g, "Queue entries that were not processed are cleared by finish"))
+        self.assertTrue(hit(g, "A truncated Read loses the remaining entries when finish runs"))
+        self.assertFalse(hit(g, "A flush that stopped halfway leaves a lock that nothing clears"))
+        self.assertFalse(hit(g, "Failed entries are dropped after four attempts without a log line"))
+        self.assertFalse(hit(g, "finish ignores errors from the jq calls that build the report"))
+        g = golden("1435-backfill-priority-guess")
+        self.assertTrue(hit(g, "`severity: Critical` (capitalised) in a file named `-low-` silently gets `priority: p4`, "
+                               "because an unrecognised present severity falls back to the file-name severity"))
+        self.assertTrue(hit(g, "A present but unrecognised severity silently falls back to the file-name severity for "
+                               "priority"))
+        self.assertTrue(hit(g, "Unknown severity derives the wrong priority"))
+        self.assertFalse(hit(g, "Blank value written on the next line merges into the preceding key"))
+        self.assertFalse(hit(g, "Every yq failure is reported as unparseable frontmatter"))
+        self.assertFalse(hit(g, "In case the severity is missing, log which priority was written"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches
