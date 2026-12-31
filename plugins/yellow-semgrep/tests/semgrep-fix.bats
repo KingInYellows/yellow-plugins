@@ -211,6 +211,97 @@ GT
   [ -z "$(saved)" ]
 }
 
+# Usage: git_does WORDS COMMANDS: run COMMANDS once, right before that git command.
+git_does() {
+  local real
+  real="$(command -v git)"
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
+#!/usr/bin/env bash
+if [[ " \$* " == *" $1 "* ]] && mkdir "$BATS_TEST_TMPDIR/done" 2>/dev/null; then $2; fi
+exec '$real' "\$@"
+GT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+}
+
+leftovers() { find . -name '.yellow-semgrep.*' -not -path './.git/*'; }
+
+@test "stash leaves the file alone when another version is staged while it is saved" {
+  printf 'mine\n' >> src/app.py
+  git_does update-ref 'printf "staged\\n" > "$TMPDIR/s"; git update-index --cacheinfo "100755,$(git hash-object -w "$TMPDIR/s"),src/app.py"'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(git show :src/app.py)" = staged ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "stash never overwrites a save made while the file is being cleaned" {
+  printf 'mine\n' >> src/app.py
+  git_does checkout-index 'echo newer > src/app.py'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'saved again while it was being cleaned'* ]]
+  [ "$(cat src/app.py)" = newer ]
+  # Both versions of the edits are still there.
+  [ "$(tail -n 1 "$(leftovers)/file")" = mine ]
+  [ "$(git show "$(saved):src/app.py" | tail -n 1)" = mine ]
+}
+
+@test "stash keeps what an editor writes into the file it had open" {
+  printf 'mine\n' >> src/app.py
+  git_does checkout-index 'echo late >> src/.yellow-semgrep.*/file'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'saved again while it was being cleaned'* ]]
+  [ "$(tail -n 1 "$(leftovers)/file")" = late ]
+  [ "$(saved | wc -l)" -eq 1 ]
+}
+
+@test "stash puts the file back when it cannot be cleaned" {
+  printf 'mine\n' >> src/app.py
+  git_does reset 'touch .git/index.lock'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git" .git/index.lock
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'could not be cleaned'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ] && [ -x src/app.py ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "unstash works only in the worktree that saved the edits" {
+  git worktree add -q -b side "$BATS_TEST_TMPDIR/side"
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  cd "$BATS_TEST_TMPDIR/side"
+  refused 'saved in another worktree' unstash "$entry"
+  clean
+  cd "$BATS_TEST_TMPDIR/repo"
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+}
+
+@test "unstash leaves the fix alone when the edits overlap it" {
+  sed 's/eval/mine/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'overlap the fix in src/app.py' unstash "$entry"
+  # No conflict markers and no unmerged index, so the next fix can be committed.
+  clean
+  [ "$(saved)" = "$entry" ]
+}
+
 @test "unstash works after the approved fix is committed" {
   printf 'mine\n' >> src/app.py
   run --separate-stderr fix stash src/app.py

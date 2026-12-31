@@ -91,12 +91,23 @@ good_path() {
 # The stash list is shared by every worktree and can only be dropped by place, so
 # the edits go to a private ref instead. The entry is a normal stash commit that
 # holds this one file, so `git stash apply <id>` can restore it by hand too.
+# Linked worktrees share this ref too, so the entry names the one it came from.
 STASH_REF='refs/yellow-semgrep'
 
+forget() { git update-ref -d "$STASH_REF/$1" "$1"; }
+
+# Usage: put_back ASIDE PATH. Never replaces a file that is there again.
+put_back() {
+  mv -n -- "$1" "$2"
+  [ ! -e "$1" ] && rmdir -- "$(dirname -- "$1")"
+}
+
 stash() {
-  local path="$1" head dir tree index entry
+  local path="$1" head dir tree index entry worktree aside before
   good_path "$path"
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file. Nothing was stashed.'
+  [ -f "$path" ] && [ ! -L "$path" ] || die 'the path is not a regular file. Nothing was stashed.'
+  worktree=$(git rev-parse --absolute-git-dir) || die 'cannot find the git directory'
   head=$(git rev-parse --verify --quiet HEAD) && git cat-file -e "$head:$path" 2>/dev/null \
     || die 'the file was never committed. Commit it first. Nothing was stashed.'
   # The entry holds one version, so a second one must not get lost.
@@ -109,30 +120,62 @@ stash() {
   [ "$tree" != "$(git rev-parse "$head^{tree}")" ] || die 'the file has no changes to stash'
   # `git stash apply` expects a second parent, for the index.
   { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
-    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path") \
+    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree") \
     && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
-  # Someone may have saved the file again in the meantime.
-  git --literal-pathspecs diff --quiet "$entry" -- "$path" \
-    && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } || {
-    git update-ref -d "$STASH_REF/$entry" "$entry"
-    die 'the file changed while it was being saved. It was left as it is. Nothing was stashed.'
+  # Someone may have saved the file again in the meantime. Move it aside before
+  # the last look, so that a save can't come between the look and the cleaning.
+  aside=$(mktemp -d "$(dirname -- "$path")/.yellow-semgrep.XXXXXX") && aside="$aside/file" && before=$(bytes "$path") \
+    && git --literal-pathspecs diff --quiet "$entry" -- "$path" \
+    && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } \
+    && mv -- "$path" "$aside" || {
+    forget "$entry"
+    [ -z "$aside" ] || rmdir -- "${aside%/file}"
+    die 'the file changed while it was being saved, or could not be moved. It was left as it is. Nothing was stashed.'
   }
-  git --literal-pathspecs checkout -q "$head" -- "$path" >&2 \
-    || die "the edits are saved, but the file could not be cleaned. \`git stash apply $entry\` restores them."
+  if [ "$(bytes "$aside")" != "$before" ]; then
+    forget "$entry"
+    put_back "$aside" "$path" || die "the file was saved twice while it was being stashed. The earlier version is in $aside. Nothing was stashed."
+    die 'the file changed while it was being saved. It was left as it is. Nothing was stashed.'
+  fi
+  # Without -f, checkout-index never replaces a file that is there again.
+  { git --literal-pathspecs reset -q "$head" -- "$path" && git checkout-index -u -- "$path"; } >&2 || {
+    put_back "$aside" "$path" || die "the file was saved again while it was being cleaned. It was left as it is. The earlier version is in $aside."
+    forget "$entry"
+    die 'the file could not be cleaned. It was left as it is. Nothing was stashed.'
+  }
+  # An editor that had the file open can still have written to the old one.
+  [ "$(bytes "$aside")" = "$before" ] \
+    || die "the file was saved again while it was being cleaned. That version is in $aside. The edits before it are kept: \`git stash apply $entry\` restores them."
+  rm -rf -- "${aside%/file}"
   printf 'stash: %s\n' "$entry"
 }
 
 unstash() {
-  local entry="$1"
+  local entry="$1" path ours base dir merged
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
   git rev-parse --verify --quiet "$STASH_REF/$entry" >/dev/null || {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
     return 0
   }
+  [ "$(git log -1 --format=%b "$entry")" = "$(git rev-parse --absolute-git-dir)" ] \
+    || die "these edits were saved in another worktree. They are kept. Run this there, or \`git stash apply $entry\` to restore them here."
+  # Edits that overlap the fix would leave conflict markers and an unmerged
+  # index, which also stops the next commit. Leave the file alone instead.
+  path=$(git log -1 --format=%s "$entry")
+  path="${path#yellow-semgrep-fix: }"
+  ours=$(git rev-parse --verify --quiet "HEAD:$path") && base=$(git rev-parse --verify --quiet "$entry^1:$path") || base="$ours"
+  if [ "$ours" != "$base" ]; then
+    dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
+    git cat-file blob "$ours" >"$dir/ours" && git cat-file blob "$base" >"$dir/base" && git cat-file blob "$entry:$path" >"$dir/theirs" \
+      && git merge-file -p -q "$dir/ours" "$dir/base" "$dir/theirs" >/dev/null 2>&1
+    merged=$?
+    rm -rf -- "$dir"
+    [ "$merged" -eq 0 ] || die "the stashed edits overlap the fix in $path. The file was left as it is and the edits are kept. \`git stash apply $entry\` merges them and marks the conflicts."
+  fi
   git stash apply -q "$entry" >&2 \
     || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again."
   printf 'restored: yes\n'
-  git update-ref -d "$STASH_REF/$entry" "$entry" >&2 \
+  forget "$entry" >&2 \
     || printf 'kept: the edits are restored, but %s/%s could not be deleted\n' "$STASH_REF" "$entry"
 }
 

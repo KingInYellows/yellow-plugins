@@ -1445,7 +1445,7 @@ rl_run_ctags() {
 
 # Decide at EOF. Leaving early can break a working producer's pipe.
 # Keep both statuses even without pipefail and when a timeout also
-# leaves the reader without a match. The reader exits 3 when the output shows
+# leaves the reader without a match. The reader exits 3 when the version shows
 # another program: Exuberant Ctags has its own banner, and BSD ctags rejects the
 # options with a usage error. No output, or any other error, proves nothing.
 rl_ctags_probe() {
@@ -1453,7 +1453,7 @@ rl_ctags_probe() {
   rl_run_ctags "$1" 2>&1 | awk -v probe="$1" '
     probe == "--version" && /Universal Ctags/ { seen = 1 }
     probe == "--list-fields" && $1 == "e" && $2 == "end" { seen = 1 }
-    tolower($0) ~ /exuberant ctags|(illegal|invalid|unrecognized|unknown) option|^usage:/ { other = 1 }
+    probe == "--version" && tolower($0) ~ /exuberant ctags|(illegal|invalid|unrecognized|unknown) option|^usage:/ { other = 1 }
     END { exit seen ? 0 : (other ? 3 : 1) }
   '
   status=("${PIPESTATUS[@]}")

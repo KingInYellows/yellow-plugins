@@ -86,6 +86,10 @@ and restores it once. It never touches your own `git stash` list or other files.
 Staged changes to the file come back unstaged. If only part of the file is
 staged, the command stops and changes nothing.
 
+If your edits overlap the fix, the command leaves the file as it is, keeps your
+edits and tells you their ID. The edits are restored only in the worktree that
+saved them.
+
 If the command stops while your edits are still stashed, it prints the ID.
 `git stash apply <id>` restores them once the file is clean. After a session
 that ended early, `git for-each-ref refs/yellow-semgrep` lists the saved edits,
