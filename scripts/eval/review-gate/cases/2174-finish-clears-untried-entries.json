@@ -11,7 +11,7 @@
       "file": "plugins/yellow-ruvector/agents/ruvector/memory-manager.md",
       "line": 119,
       "match": [
-        "finish|clear|delet|drop|discard|remov|\\blos(?:t|es?|ing)\\b",
+        "\\b(?:clear|delet|drop|discard|remov|eras|purg)\\w*\\b(?! (?:the |a |its |that |stale |leftover )*lock)|\\blos(?:t|es?|ing)\\b|\\b(?:mark|treat|count)\\w*\\b.{0,60}\\b(?:done|processed|handled|flushed|successful|succeeded)\\b",
         "(?:never|not|n't) (?:yet |actually |been )*(?:tried|try|process|reach|attempt|handled|read\\b)|untried|unprocessed|unattempted|(?:partway|halfway|midway|part of|partial|interrupt|truncat|stop(?:s|ped)? early).{0,80}\\bentr(?:y|ies)\\b"
       ]
     }

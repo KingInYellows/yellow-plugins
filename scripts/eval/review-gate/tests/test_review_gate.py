@@ -1107,6 +1107,12 @@ class GradeMathTest(unittest.TestCase):
                                "agent"))
         self.assertTrue(hit(g, "followUp replaces the unresolved launch's record and releases its key"))
         self.assertTrue(hit(g, "Follow-up drops the reservation of a launch whose outcome is unknown"))
+        self.assertTrue(hit(g, "A follow-up overwrites a launch whose outcome is still unknown, allowing a retry to "
+                               "start another Cursor agent"))
+        self.assertTrue(hit(g, "followUp replaces a launch with an unknown outcome"))
+        self.assertTrue(hit(g, "Follow-up clobbers a launch that is still unresolved"))
+        self.assertFalse(hit(g, "Follow-up drops the error text when a launch fails with an unknown model"))
+        self.assertFalse(hit(g, "Follow-up replaces the launch status with an unknown status"))
         self.assertFalse(hit(g, "A follow-up with an unknown outcome loses its run ID when the state write fails"))
         self.assertFalse(hit(g, "Follow-up is sent to an archived agent when the status is stale"))
         self.assertFalse(hit(g, "reportSendFailure hides the original error of the follow-up"))
@@ -1122,6 +1128,10 @@ class GradeMathTest(unittest.TestCase):
                                "entry it never tried"))
         self.assertTrue(hit(g, "Queue entries that were not processed are cleared by finish"))
         self.assertTrue(hit(g, "A truncated Read loses the remaining entries when finish runs"))
+        self.assertTrue(hit(g, "finish marks entries the agent never tried as done"))
+        self.assertFalse(hit(g, "finish leaves unprocessed entries locked after a partial flush"))
+        self.assertFalse(hit(g, "finish leaves unprocessed entries locked after a partial flush",
+                             "Remove the stale lock when finish exits"))
         self.assertFalse(hit(g, "A flush that stopped halfway leaves a lock that nothing clears"))
         self.assertFalse(hit(g, "Failed entries are dropped after four attempts without a log line"))
         self.assertFalse(hit(g, "finish ignores errors from the jq calls that build the report"))

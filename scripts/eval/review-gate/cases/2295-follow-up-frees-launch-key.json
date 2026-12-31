@@ -12,7 +12,7 @@
       "line": 656,
       "match": [
         "overwr(?:it|ot)|replac|clobber|releas|\\bfree(?:s|d|ing)?\\b|eras|settl|\\blos(?:t|es?|ing)\\b|\\bdrop",
-        "(?:unknown|uncertain|unresolved|ambiguous|pending|unconfirmed)[- '\u2019`\\\"\\w]{0,12}(?:launch|record|key|reservation)|reserv|relaunch|second (?:launch|agent)|(?:duplicate|double)[- ](?:launch|agent)|launch(?:'s|es)? (?:record|evidence|(?:idempotency )?key)"
+        "(?:unknown|uncertain|unresolved|ambiguous|pending|unconfirmed)[- '\u2019`\\\"\\w]{0,12}(?:launch|record|key|reservation)|reserv|relaunch|second (?:launch|agent)|(?:duplicate|double)[- ](?:launch|agent)|launch(?:'s|es)? (?:record|evidence|(?:idempotency )?key)|\\blaunch(?:'s|es)?(?: whose)? (?:outcome|result|status|state|fate)(?: (?:is|are|was|were|remains?|still|yet))+ (?:unknown|uncertain|unresolved|ambiguous|unconfirmed)|\\blaunch(?:es)?(?: (?:with|of|in|that|has|have|still|an?))+ (?:unknown|uncertain|unresolved|ambiguous|unconfirmed) (?:outcome|result|status|state|fate)|\\blaunch(?:es)?(?: (?:that|which|is|are|was|were|remains?|still))+ (?:unknown|uncertain|unresolved|ambiguous|unconfirmed)"
       ]
     }
   ],
