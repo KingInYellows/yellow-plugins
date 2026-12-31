@@ -1098,6 +1098,8 @@ class GradeMathTest(unittest.TestCase):
         self.assertTrue(hit(g, "An editor save between the re-check and the checkout is overwritten and exists neither in "
                                "the saved entry nor in the file"))
         self.assertTrue(hit(g, "TOCTOU: checkout discards a concurrent write to the file"))
+        self.assertTrue(hit(g, "Race condition: a save during the stash is lost"))
+        self.assertFalse(hit(g, "TOCTOU: another stash can change which status this invocation reports"))
         self.assertFalse(hit(g, "A failing post-checkout hook makes stash report that the file was not cleaned when it "
                                "was"))
         self.assertFalse(hit(g, "The user's edits are lost when the session ends before unstash"))
@@ -1132,6 +1134,10 @@ class GradeMathTest(unittest.TestCase):
         self.assertFalse(hit(g, "finish leaves unprocessed entries locked after a partial flush"))
         self.assertFalse(hit(g, "finish leaves unprocessed entries locked after a partial flush",
                              "Remove the stale lock when finish exits"))
+        self.assertFalse(hit(g, "finish leaves unprocessed entries locked after a partial flush",
+                             "Remove the stale queue lock when finish exits"))
+        self.assertFalse(hit(g, "Unprocessed entries stay behind a lock that finish never clears",
+                             "Remove the queue lock so the entries can be retried"))
         self.assertFalse(hit(g, "A flush that stopped halfway leaves a lock that nothing clears"))
         self.assertFalse(hit(g, "Failed entries are dropped after four attempts without a log line"))
         self.assertFalse(hit(g, "finish ignores errors from the jq calls that build the report"))

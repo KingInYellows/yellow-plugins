@@ -11,7 +11,7 @@
       "file": "plugins/yellow-semgrep/lib/semgrep-fix.sh",
       "line": 120,
       "match": [
-        "overwrit|clobber|\\blos(?:t|es?|ing)\\b|discard|destroy|wip(?:e|ing)|\\brace|TOCTOU",
+        "overwr(?:it|ot)|clobber|\\blos(?:t|s|es?|ing)\\b|discard|destroy|wip(?:e|ing)|eras",
         "(?:sav|edit|writ|chang|modif)\\w*\\b.{0,80}(?:\\bbetween\\b|\\bduring\\b|\\bwhile (?:it|the|stash)|before (?:the )?`?(?:git )?checkout|after the (?:\\w+[- ]){0,2}(?:check|comparison|diff)\\b)|concurrent|TOCTOU|race (?:condition|window)"
       ]
     }
