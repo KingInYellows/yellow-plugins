@@ -223,7 +223,7 @@ GT
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
 }
 
-leftovers() { find . -name '.yellow-semgrep.*' -not -path './.git/*'; }
+leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
 
 @test "stash leaves the file alone when another version is staged while it is saved" {
   printf 'mine\n' >> src/app.py
@@ -246,23 +246,28 @@ leftovers() { find . -name '.yellow-semgrep.*' -not -path './.git/*'; }
   [[ "$output" == *'saved again while it was being cleaned'* ]]
   [ "$(cat src/app.py)" = newer ]
   # Both versions of the edits are still there.
-  [ "$(tail -n 1 "$(leftovers)/file")" = mine ]
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
   [ "$(git show "$(saved):src/app.py" | tail -n 1)" = mine ]
 }
 
-@test "stash keeps what an editor writes into the file it had open" {
+@test "a save into the file an editor had open is reported by unstash" {
   printf 'mine\n' >> src/app.py
-  git_does checkout-index 'echo late >> src/.yellow-semgrep.*/file'
-  run fix stash src/app.py
-  rm "$BATS_TEST_TMPDIR/bin/git"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'saved again while it was being cleaned'* ]]
-  [ "$(tail -n 1 "$(leftovers)/file")" = late ]
-  [ "$(saved | wc -l)" -eq 1 ]
+  exec 7>> src/app.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  clean
+  printf 'late\n' >&7
+  exec 7>&-
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'restored: yes\nkept: the file was saved again'* ]]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(tail -n 1 "$(leftovers)")" = late ]
 }
 
 @test "stash puts the file back when it cannot be cleaned" {
   printf 'mine\n' >> src/app.py
+  git add src/app.py
   git_does reset 'touch .git/index.lock'
   run fix stash src/app.py
   rm "$BATS_TEST_TMPDIR/bin/git" .git/index.lock
@@ -286,6 +291,23 @@ leftovers() { find . -name '.yellow-semgrep.*' -not -path './.git/*'; }
   run --separate-stderr fix unstash "$entry"
   [ "$output" = 'restored: yes' ]
   [ "$(tail -n 1 src/app.py)" = mine ]
+  [ -z "$(leftovers)" ]
+}
+
+@test "unstash leaves the file and the index alone when the staged version overlaps or is gone" {
+  sed 's/eval/mine/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry before
+  entry="$(value stash)"
+  sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git add src/app.py
+  before="$(git ls-files -s)"
+  refused 'overlap the fix in src/app.py' unstash "$entry"
+  [ "$(git ls-files -s)" = "$before" ]
+  git rm -q --cached src/app.py
+  refused 'no longer tracked' unstash "$entry"
+  [ "$(git ls-files -s)" = "$(git ls-files -s other.py)" ]
+  [ "$(saved)" = "$entry" ]
 }
 
 @test "unstash leaves the fix alone when the edits overlap it" {

@@ -88,7 +88,8 @@ staged, the command stops and changes nothing.
 
 If your edits overlap the fix, the command leaves the file as it is, keeps your
 edits and tells you their ID. The edits are restored only in the worktree that
-saved them.
+saved them. If your editor still wrote to the old file in the meantime, the
+command tells you where that version is.
 
 If the command stops while your edits are still stashed, it prints the ID.
 `git stash apply <id>` restores them once the file is clean. After a session
