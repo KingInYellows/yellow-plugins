@@ -130,6 +130,9 @@ late_save() {
   printf 'the file was saved again while the edits were set aside. That version is in %s' "$1"
 }
 
+# Usage: missing ENTRY PATH. How the file differs from the version with the edits.
+missing() { git --literal-pathspecs diff --binary --no-ext-diff --no-textconv "$1" -- "$2"; }
+
 # Usage: undo_stash ENTRY ASIDE PATH STAGED. For a stash that could not be
 # finished. STAGED is the index entry (MODE,BLOB) if the edits were staged.
 undo_stash() {
@@ -138,7 +141,7 @@ undo_stash() {
     git update-index --cacheinfo "$4,$3" >&2 || index=' They may no longer be staged.'
   fi
   if [ -e "$2" ] && ! put_back "$2" "$3"; then
-    printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git stash apply %s` restores them.%s The file they came from is %s\n' "$3" "$1" "$index" "$2" >&2
+    printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git show %s:%s` shows the file with them.%s The file they came from is %s\n' "$3" "$1" "$3" "$index" "$2" >&2
     return
   fi
   forget "$1"
@@ -208,7 +211,7 @@ stash() {
 }
 
 unstash() {
-  local entry="$1" path tree ours worktree aside before late
+  local entry="$1" path tree ours worktree aside before late gap
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
   git rev-parse --verify --quiet "$STASH_REF/$entry" >/dev/null || {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
@@ -238,12 +241,13 @@ unstash() {
       *) die "Git could not check whether the stashed edits overlap the current version of $path (this needs Git 2.38). The file was left as it is and the edits are kept. \`git stash apply $entry\` restores them, and marks any conflicts.${late:+ Also, $late.}" ;;
     esac
   }
+  gap=$(missing "$entry" "$path" | git hash-object --stdin)
   git stash apply -q "$entry" >&2 \
     || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again.${late:+ Also, $late.}"
   # Outside the sparse checkout, Git can report success and remove the file.
   [ -f "$path" ] || die "Git removed $path, which is outside your sparse checkout, instead of restoring the edits. They are kept. Add its folder with \`git sparse-checkout add\`, restore the committed file, then run \`git stash apply $entry\`.${late:+ Also, $late.}"
   # A merge driver can report success and drop the edits.
-  if git --literal-pathspecs diff --quiet -- "$path" && ! git --literal-pathspecs diff --quiet "$entry" -- "$path"; then
+  if [ -n "$(missing "$entry" "$path" | head -c 1)" ] && [ "$(missing "$entry" "$path" | git hash-object --stdin)" = "$gap" ]; then
     die "restoring the edits changed nothing in $path. Either it already has them, or a merge driver dropped them. They are kept. \`git show $entry:$path\` shows the file with the edits.${late:+ Also, $late.}"
   fi
   printf 'restored: yes\n'

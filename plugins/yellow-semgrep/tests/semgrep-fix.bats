@@ -243,7 +243,7 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   run fix stash src/app.py
   rm "$BATS_TEST_TMPDIR/bin/git"
   [ "$status" -eq 1 ]
-  [[ "$output" == *'is there again'*"git stash apply $(saved)"* ]]
+  [[ "$output" == *'is there again'*"git show $(saved):src/app.py"* ]]
   [ "$(cat src/app.py)" = newer ]
   # Both versions of the edits are still there.
   [ "$(tail -n 1 "$(leftovers)")" = mine ]
@@ -518,6 +518,10 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   refused 'changed nothing in src/app.py' unstash "$entry"
   [ "$(saved)" = "$entry" ]
   [ "$(git show "$entry:src/app.py" | tail -n 1)" = mine ]
+  # Also with a newer edit in the file.
+  printf 'newer\n' >> src/app.py
+  refused 'changed nothing in src/app.py' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
 }
 
 @test "unstash is done when the committed fix already is the stashed version" {
