@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.6
+
+### Patch Changes
+
+- [#2339](https://github.com/KingInYellows/yellow-plugins/pull/2339)
+  [`e94bb69`](https://github.com/KingInYellows/yellow-plugins/commit/e94bb69b155d0b2107917e26ed9e75da03f5523b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `queue-flush.sh finish` takes `--done <lines>`. It then clears only the
+  entries named as done and keeps the ones that were never tried, without
+  counting that as a failed attempt. The memory manager does not pass it yet.
+
 ## 2.1.5
 
 ### Patch Changes

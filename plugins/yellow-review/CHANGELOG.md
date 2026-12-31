@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.3.4
+
+### Patch Changes
+
+- [#2342](https://github.com/KingInYellows/yellow-plugins/pull/2342)
+  [`8e26b4a`](https://github.com/KingInYellows/yellow-plugins/commit/8e26b4ab7f28781c3baa57f4445459e4a4766f24)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `check-merge-ready` no longer says ready in `advisory` mode when the PR's head
+  changed during the check. A read that names another commit is now the unknown
+  `head`. A missing approval or a failed read is still only listed there.
+
+- [#2332](https://github.com/KingInYellows/yellow-plugins/pull/2332)
+  [`adca1a1`](https://github.com/KingInYellows/yellow-plugins/commit/adca1a135c64bbde9790e13009a0c5322212cd5b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Record that the
+  review-gate CI job now installs Claude Code 2.1.358.
+
+- [#2350](https://github.com/KingInYellows/yellow-plugins/pull/2350)
+  [`4e0519d`](https://github.com/KingInYellows/yellow-plugins/commit/4e0519db03b8745c4e34c916aac27123854c4ecc)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - A Universal
+  Ctags that rejects the field probe now counts as an outage, so a repeat report
+  can't lower the severity of an unscoped finding.
+
+- [#2340](https://github.com/KingInYellows/yellow-plugins/pull/2340)
+  [`b24317f`](https://github.com/KingInYellows/yellow-plugins/commit/b24317fdd921b96aef429ba901c8a6d40e9ff3d3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Let a reviewer
+  lower the severity of an unscoped finding on a machine without Universal
+  Ctags, which includes one with only BSD or Exuberant Ctags. Such a finding
+  kept its old severity there and could block a pull request until someone
+  dismissed it.
+
 ## 4.3.3
 
 ### Patch Changes

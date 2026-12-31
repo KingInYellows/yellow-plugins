@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.5
+
+### Patch Changes
+
+- [#2338](https://github.com/KingInYellows/yellow-plugins/pull/2338)
+  [`e2d0abb`](https://github.com/KingInYellows/yellow-plugins/commit/e2d0abb869bcb567df25619e54d1c240f4288506)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/docs:refresh`
+  with a time, such as `since 1 week ago`, now includes work that was merged
+  inside that window from a branch whose commits are older. The starting commit
+  is now picked along the branch's own history, not from inside a merged branch.
+
 ## 1.5.4
 
 ### Patch Changes

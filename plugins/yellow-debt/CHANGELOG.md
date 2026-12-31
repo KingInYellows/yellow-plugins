@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.11
+
+### Patch Changes
+
+- [#2331](https://github.com/KingInYellows/yellow-plugins/pull/2331)
+  [`ffbb2b4`](https://github.com/KingInYellows/yellow-plugins/commit/ffbb2b4610f97b3f3a063fa14e17c345391688f8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `debt_backfill_todos` no longer gives a todo the wrong priority or damages a
+  neighbouring key: it reads a present severity in any letter case, refuses to
+  derive a priority from an unknown one, and checks that every other key is
+  unchanged. The README now says a blank `status` is filled from the file name.
+
 ## 1.9.10
 
 ### Patch Changes
