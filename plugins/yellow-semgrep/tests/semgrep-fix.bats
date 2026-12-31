@@ -281,9 +281,14 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
 @test "stash refuses when the git directory is on another filesystem" {
   printf 'mine\n' >> src/app.py
   printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ln"
-  chmod +x "$BATS_TEST_TMPDIR/bin/ln"
+  printf '#!/usr/bin/env bash\nprintf "head\\nfs 1 1 1 1%%%% %%s\\n" "$3"\n' > "$BATS_TEST_TMPDIR/bin/df"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ln" "$BATS_TEST_TMPDIR/bin/df"
   refused 'another filesystem' stash src/app.py
   [ -z "$(saved)$(leftovers)" ]
+  # A filesystem without hard links is fine.
+  rm "$BATS_TEST_TMPDIR/bin/df"
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
 }
 
 @test "edits outside the sparse checkout are never lost" {
@@ -415,6 +420,17 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [[ "$output" == *'no longer tracks src/app.py'* ]]
   [ "$(git status --porcelain)" = 'R  src/app.py -> src/new.py' ]
   [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash finds a path that git log would re-encode" {
+  git config i18n.logOutputEncoding gbk
+  cp src/app.py 'src/é.py' && git add -A && git commit -qm more
+  printf 'mine\n' >> 'src/é.py'
+  run --separate-stderr fix stash 'src/é.py'
+  [ "$status" -eq 0 ]
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 'src/é.py')" = mine ]
 }
 
 @test "unstash follows the merge attributes of the file" {

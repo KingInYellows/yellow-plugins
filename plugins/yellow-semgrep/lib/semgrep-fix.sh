@@ -96,6 +96,11 @@ STASH_REF='refs/yellow-semgrep'
 
 forget() { git update-ref -d "$STASH_REF/$1" "$1"; }
 
+# Usage: message ENTRY. The raw message, which `git log` would re-encode.
+message() { git cat-file commit "$1" | sed '1,/^$/d'; }
+
+mounted() { df -P -- "$1" | awk 'NR == 2 { print $NF }'; }
+
 # Usage: put_back ASIDE PATH. Never replaces a file that is there again.
 put_back() {
   mv -n -- "$1" "$2"
@@ -115,9 +120,12 @@ undo_stash() {
     printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git stash apply %s` restores them. The file they came from is %s\n' "$3" "$1" "$2" >&2
     return
   fi
-  # Stage the edits again if they were staged before.
-  [ -z "$4" ] || git --literal-pathspecs add -- "$3" >&2
   forget "$1"
+  # Stage the edits again if they were staged before.
+  if [ -n "$4" ] && ! git --literal-pathspecs add -- "$3" >&2; then
+    printf '[semgrep-fix] ERROR: the file could not be cleaned. Its edits are all there, but they may no longer be staged. Nothing was stashed.\n' >&2
+    return
+  fi
   printf '[semgrep-fix] ERROR: the file could not be cleaned. It was left as it is. Nothing was stashed.\n' >&2
 }
 
@@ -148,7 +156,9 @@ stash() {
   aside="$worktree/yellow-semgrep/$entry"
   # A move to another filesystem is a copy, and an editor that has the file open
   # would go on writing to the deleted one. A hard link shows that it is the same.
-  mkdir -p -- "${aside%/*}" && ln -- "$path" "$aside" 2>/dev/null && rm -f -- "$aside" || {
+  # Not every filesystem has hard links, so the mount point counts too.
+  mkdir -p -- "${aside%/*}" \
+    && { { ln -- "$path" "$aside" 2>/dev/null && rm -f -- "$aside"; } || [ "$(mounted "$path")" = "$(mounted "${aside%/*}")" ]; } || {
     forget "$entry"
     die 'the git directory is on another filesystem than the file, so the edits can not be set aside safely. Commit them first. Nothing was stashed.'
   }
@@ -182,20 +192,19 @@ unstash() {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
     return 0
   }
-  worktree=$(git rev-parse --absolute-git-dir) && before=$(git log -1 --format=%b "$entry") && [ "${before%%$'\n'*}" = "$worktree" ] \
+  worktree=$(git rev-parse --absolute-git-dir) && [ "$(message "$entry" | sed -n 3p)" = "$worktree" ] \
     || die "these edits were saved in another worktree. They are kept. Run this there, or \`git stash apply $entry\` to restore them here."
-  path=$(git log -1 --format=%s "$entry")
-  path="${path#yellow-semgrep-fix: }"
-  before="${before##*$'\n'}"
+  path=$(message "$entry" | sed -n 's/^yellow-semgrep-fix: //p;1q')
+  before=$(message "$entry" | sed -n 4p)
+  aside="$worktree/yellow-semgrep/$entry"
+  late=$(late_save "$aside" "$before")
   # Git would follow a rename and restore the edits into the other file.
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 \
-    || die "git no longer tracks $path. The edits are kept. \`git stash apply $entry\` restores them, into the new file if it was renamed."
+    || die "git no longer tracks $path. The edits are kept. \`git stash apply $entry\` restores them, into the new file if it was renamed.${late:+ Also, $late.}"
   # Edits that overlap the fix would leave conflict markers and an unmerged
   # index, which also stops the next commit. Try the same merge without writing
   # it: Git merges into the staged version. With no change since the stash there
   # is nothing to overlap.
-  aside="$worktree/yellow-semgrep/$entry"
-  late=$(late_save "$aside" "$before")
   git --literal-pathspecs diff --cached --quiet "$entry^1" -- "$path" || {
     tree=$(git write-tree) && ours=$(git commit-tree "$tree" -p "$entry^1" -m "index before unstash") \
       || die 'cannot read the staged version. The edits are kept.'
@@ -209,7 +218,7 @@ unstash() {
   git stash apply -q "$entry" >&2 \
     || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again.${late:+ Also, $late.}"
   # Outside the sparse checkout, Git can report success and remove the file.
-  [ -f "$path" ] || die "Git removed $path, which is outside your sparse checkout, instead of restoring the edits. They are kept. Add its folder with \`git sparse-checkout add\`, run \`git checkout -- $path\`, then \`git stash apply $entry\`."
+  [ -f "$path" ] || die "Git removed $path, which is outside your sparse checkout, instead of restoring the edits. They are kept. Add its folder with \`git sparse-checkout add\`, restore the committed file, then run \`git stash apply $entry\`.${late:+ Also, $late.}"
   printf 'restored: yes\n'
   forget "$entry" >&2 \
     || printf 'kept: the edits are restored, but %s/%s could not be deleted\n' "$STASH_REF" "$entry"
