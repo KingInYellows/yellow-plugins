@@ -243,11 +243,36 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   run fix stash src/app.py
   rm "$BATS_TEST_TMPDIR/bin/git"
   [ "$status" -eq 1 ]
-  [[ "$output" == *'saved again while it was being cleaned'* ]]
+  [[ "$output" == *'is there again'*"git stash apply $(saved)"* ]]
   [ "$(cat src/app.py)" = newer ]
   # Both versions of the edits are still there.
   [ "$(tail -n 1 "$(leftovers)")" = mine ]
   [ "$(git show "$(saved):src/app.py" | tail -n 1)" = mine ]
+}
+
+@test "stash puts back a file that is saved just before it is moved" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  printf '#!/usr/bin/env bash\n[ "$1" = -n ] || echo newer >> src/app.py\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(tail -n 2 src/app.py)" = $'mine\nnewer' ]
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "a stash stopped halfway puts the file back" {
+  printf 'mine\n' >> src/app.py
+  # The script is the parent of the stand-in for git.
+  git_does checkout-index 'kill -TERM "$PPID"; exit 1'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ -z "$(saved)$(leftovers)" ]
 }
 
 @test "a save into the file an editor had open is reported by unstash" {
@@ -302,12 +327,25 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
   git add src/app.py
   before="$(git ls-files -s)"
-  refused 'overlap the fix in src/app.py' unstash "$entry"
+  refused 'overlap the current version of src/app.py' unstash "$entry"
   [ "$(git ls-files -s)" = "$before" ]
   git rm -q --cached src/app.py
-  refused 'no longer tracked' unstash "$entry"
+  refused 'overlap the current version of src/app.py' unstash "$entry"
   [ "$(git ls-files -s)" = "$(git ls-files -s other.py)" ]
   [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash follows the merge attributes of the file" {
+  printf '*.py -merge\n' > .gitattributes
+  git add .gitattributes && git commit -qm attributes
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'overlap the current version' unstash "$entry"
+  clean
 }
 
 @test "unstash leaves the fix alone when the edits overlap it" {
@@ -318,7 +356,7 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   entry="$(value stash)"
   sed 's/eval/safe/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
   git commit -qam fixed
-  refused 'overlap the fix in src/app.py' unstash "$entry"
+  refused 'overlap the current version of src/app.py' unstash "$entry"
   # No conflict markers and no unmerged index, so the next fix can be committed.
   clean
   [ "$(saved)" = "$entry" ]

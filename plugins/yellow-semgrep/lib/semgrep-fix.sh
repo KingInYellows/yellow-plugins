@@ -102,6 +102,16 @@ put_back() {
   [ ! -e "$1" ]
 }
 
+# Usage: undo_stash ENTRY ASIDE PATH. For a stash that could not be finished.
+undo_stash() {
+  if [ -e "$2" ] && ! put_back "$2" "$3"; then
+    printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git stash apply %s` restores them. The file they came from is %s\n' "$3" "$1" "$2" >&2
+    return
+  fi
+  forget "$1"
+  printf '[semgrep-fix] ERROR: the file could not be cleaned. It was left as it is. Nothing was stashed.\n' >&2
+}
+
 stash() {
   local path="$1" head dir tree index entry worktree aside before
   good_path "$path"
@@ -126,6 +136,7 @@ stash() {
   # the last look, so that a save can't come between the look and the cleaning.
   # It stays there until unstash, because an editor can still have it open.
   aside="$worktree/yellow-semgrep/$entry"
+  trap 'undo_stash "$entry" "$aside" "$path"; exit 1' HUP INT TERM
   mkdir -p -- "${aside%/*}" && before=$(bytes "$path") \
     && git --literal-pathspecs diff --quiet "$entry" -- "$path" \
     && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } \
@@ -141,15 +152,15 @@ stash() {
   # Without -f, checkout-index never replaces a file that is there again.
   { { git --literal-pathspecs diff --cached --quiet "$head" -- "$path" || git --literal-pathspecs reset -q "$head" -- "$path"; } \
     && git checkout-index -u -- "$path"; } >&2 || {
-    put_back "$aside" "$path" || die "the file was saved again while it was being cleaned. It was left as it is. The earlier version is in $aside."
-    forget "$entry"
-    die 'the file could not be cleaned. It was left as it is. Nothing was stashed.'
+    undo_stash "$entry" "$aside" "$path"
+    exit 1
   }
+  trap - HUP INT TERM
   printf 'stash: %s\n' "$entry"
 }
 
 unstash() {
-  local entry="$1" path ours base dir merged worktree aside
+  local entry="$1" path tree ours worktree aside
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
   git rev-parse --verify --quiet "$STASH_REF/$entry" >/dev/null || {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
@@ -157,22 +168,15 @@ unstash() {
   }
   worktree=$(git rev-parse --absolute-git-dir) && [ "$(git log -1 --format=%b "$entry")" = "$worktree" ] \
     || die "these edits were saved in another worktree. They are kept. Run this there, or \`git stash apply $entry\` to restore them here."
-  # Edits that overlap the fix would leave conflict markers and an unmerged
-  # index, which also stops the next commit. Leave the file alone instead.
   path=$(git log -1 --format=%s "$entry")
   path="${path#yellow-semgrep-fix: }"
-  # Git merges into the staged version.
-  ours=$(staged_blob "$path")
-  base=$(git rev-parse --verify --quiet "$entry^1:$path")
-  [ -n "$ours" ] || die "$path is no longer tracked. The edits are kept. \`git stash apply $entry\` restores them once it is back."
-  if [ "$ours" != "$base" ]; then
-    dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
-    git cat-file blob "$ours" >"$dir/ours" && git cat-file blob "$base" >"$dir/base" && git cat-file blob "$entry:$path" >"$dir/theirs" \
-      && git merge-file -p -q "$dir/ours" "$dir/base" "$dir/theirs" >/dev/null 2>&1
-    merged=$?
-    rm -rf -- "$dir"
-    [ "$merged" -eq 0 ] || die "the stashed edits overlap the fix in $path. The file was left as it is and the edits are kept. \`git stash apply $entry\` merges them and marks the conflicts."
-  fi
+  # Edits that overlap the fix would leave conflict markers and an unmerged
+  # index, which also stops the next commit. Try the same merge without writing
+  # it: Git merges into the staged version. Before Git 2.38 this exits with 129.
+  tree=$(git write-tree) && ours=$(git commit-tree "$tree" -p "$entry^1" -m "index before unstash") \
+    || die 'cannot read the staged version. The edits are kept.'
+  git merge-tree --write-tree "$ours" "$entry" >/dev/null 2>&1
+  [ $? -ne 1 ] || die "the stashed edits overlap the current version of $path. The file was left as it is and the edits are kept. \`git stash apply $entry\` merges them and marks the conflicts."
   git stash apply -q "$entry" >&2 \
     || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again."
   printf 'restored: yes\n'
