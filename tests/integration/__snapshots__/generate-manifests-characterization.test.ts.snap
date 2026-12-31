@@ -37,7 +37,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-core",
       "description": "Dev toolkit with review agents, research agents, and workflow commands for TypeScript, Python, Rust, and Go",
-      "version": "3.2.0",
+      "version": "3.2.1",
       "author": {
         "name": "KingInYellows"
       },
@@ -47,7 +47,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-linear",
       "description": "Linear MCP integration with PM workflows for issues, projects, initiatives, cycles, and documents",
-      "version": "2.3.8",
+      "version": "2.3.9",
       "author": {
         "name": "KingInYellows"
       },
@@ -57,7 +57,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-cursor",
       "description": "Cursor Cloud Agents integration — delegate coding tasks to Cursor's remote agents, track status, and manage runs",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "author": {
         "name": "KingInYellows"
       },
@@ -97,7 +97,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-review",
       "description": "Multi-agent PR review with adaptive agent selection, parallel comment resolution, and sequential stack review",
-      "version": "4.3.3",
+      "version": "4.3.4",
       "author": {
         "name": "KingInYellows"
       },
@@ -107,7 +107,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-ruvector",
       "description": "Persistent vector memory and semantic code search for Claude Code agents via ruvector",
-      "version": "2.1.5",
+      "version": "2.1.6",
       "author": {
         "name": "KingInYellows"
       },
@@ -127,7 +127,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-debt",
       "description": "Technical debt audit and remediation with parallel scanner agents for AI-generated code patterns",
-      "version": "1.9.10",
+      "version": "1.9.11",
       "author": {
         "name": "KingInYellows"
       },
@@ -177,7 +177,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-semgrep",
       "description": "Semgrep security finding remediation — fetch, fix, and verify 'to fix' findings from the Semgrep AppSec Platform",
-      "version": "4.2.14",
+      "version": "4.2.15",
       "author": {
         "name": "KingInYellows"
       },
@@ -187,7 +187,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-docs",
       "description": "Documentation audit, generation, and evidence-backed technical diagrams for any repository",
-      "version": "1.5.4",
+      "version": "1.5.5",
       "author": {
         "name": "KingInYellows"
       },
@@ -575,7 +575,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-core/.claude-plugin/pl
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-core",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "Dev toolkit with review agents, research agents, and workflow commands for TypeScript, Python, Rust, and Go",
   "author": {
     "name": "KingInYellows",
@@ -673,7 +673,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-cursor/.claude-plugin/
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-cursor",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Cursor Cloud Agents integration — delegate coding tasks to Cursor's remote agents, track status, and manage runs",
   "author": {
     "name": "KingInYellows",
@@ -698,7 +698,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-debt/.claude-plugin/pl
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-debt",
-  "version": "1.9.10",
+  "version": "1.9.11",
   "description": "Technical debt audit and remediation with parallel scanner agents. Use when you need to assess codebase health, identify AI-generated debt patterns, prioritize findings, and systematically remediate technical debt.",
   "author": {
     "name": "KingInYellows",
@@ -791,7 +791,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-docs/.claude-plugin/pl
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-docs",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "Documentation audit, generation, and evidence-backed technical diagrams for any repository",
   "author": {
     "name": "KingInYellows",
@@ -872,7 +872,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-linear/.claude-plugin/
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-linear",
-  "version": "2.3.8",
+  "version": "2.3.9",
   "description": "Linear MCP integration with PM workflows for issues, projects, initiatives, cycles, and documents",
   "author": {
     "name": "KingInYellows",
@@ -1071,7 +1071,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-review/.claude-plugin/
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-review",
-  "version": "4.3.3",
+  "version": "4.3.4",
   "description": "Multi-agent PR review with adaptive agent selection, parallel comment resolution, and sequential stack review through the enabled stacked-PR provider (GitHub-native stacks or Graphite).",
   "author": {
     "name": "KingInYellows",
@@ -1122,7 +1122,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-ruvector/.claude-plugi
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-ruvector",
-  "version": "2.1.5",
+  "version": "2.1.6",
   "description": "Persistent vector memory and semantic code search for Claude Code agents via ruvector",
   "author": {
     "name": "KingInYellows",
@@ -1198,7 +1198,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-semgrep/.claude-plugin
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-semgrep",
-  "version": "4.2.14",
+  "version": "4.2.15",
   "description": "Semgrep security finding remediation — fetch, fix, and verify 'to fix' findings from the Semgrep AppSec Platform",
   "author": {
     "name": "KingInYellows",

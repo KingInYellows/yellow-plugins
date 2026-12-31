@@ -1,5 +1,19 @@
 # yellow-cursor
 
+## 0.3.2
+
+### Patch Changes
+
+- [#2342](https://github.com/KingInYellows/yellow-plugins/pull/2342)
+  [`8e26b4a`](https://github.com/KingInYellows/yellow-plugins/commit/8e26b4ab7f28781c3baa57f4445459e4a4766f24)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep an
+  unresolved launch's record until its own run settles it, so a follow-up, an
+  archive or the cancel of another run can no longer free its key for a second
+  launch. A follow-up now gets its own record beside an unresolved launch, and
+  one that reuses that launch's key is refused before it is sent. A launch keeps
+  only an agent ID that the other commands accept, and wrongly typed optional
+  fields from Cursor are dropped.
+
 ## 0.3.1
 
 ### Patch Changes

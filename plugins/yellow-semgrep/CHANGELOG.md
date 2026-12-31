@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.2.15
+
+### Patch Changes
+
+- [#2340](https://github.com/KingInYellows/yellow-plugins/pull/2340)
+  [`b24317f`](https://github.com/KingInYellows/yellow-plugins/commit/b24317fdd921b96aef429ba901c8a6d40e9ff3d3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/semgrep:fix`
+  now says in the approval question that an approved fix is committed and
+  pushed. It also saves local edits to the file under a private ref, not in the
+  shared stash list, and restores only that file, only once.
+
+- [#2350](https://github.com/KingInYellows/yellow-plugins/pull/2350)
+  [`4e0519d`](https://github.com/KingInYellows/yellow-plugins/commit/4e0519db03b8745c4e34c916aac27123854c4ecc)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/semgrep:fix`
+  no longer loses a save made while it sets local edits aside. It restores edits
+  only in the worktree they came from, and leaves the file alone when they
+  overlap the fix, so a batch can go on.
+
 ## 4.2.14
 
 ### Patch Changes

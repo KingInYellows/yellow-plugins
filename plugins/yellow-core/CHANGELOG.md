@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.1
+
+### Patch Changes
+
+- [#2336](https://github.com/KingInYellows/yellow-plugins/pull/2336)
+  [`b088a20`](https://github.com/KingInYellows/yellow-plugins/commit/b088a2079bd9f9050c5a069ad8412f4b8f954f04)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Delegation
+  preview: ask for the mode when a request mixes actions or limits its edits,
+  such as “Implement the fix. Change no files.”, instead of guessing. Say so
+  when a chosen mode contradicts a clear request. Match every ATX heading form
+  in a plan, accept a UTF-8 byte order mark, and refuse more characters that
+  render as nothing.
+
 ## 3.2.0
 
 ### Minor Changes

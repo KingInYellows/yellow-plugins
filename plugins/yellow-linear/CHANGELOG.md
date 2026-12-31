@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.9
+
+### Patch Changes
+
+- [#2340](https://github.com/KingInYellows/yellow-plugins/pull/2340)
+  [`b24317f`](https://github.com/KingInYellows/yellow-plugins/commit/b24317fdd921b96aef429ba901c8a6d40e9ff3d3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - When a status
+  change needs confirmation, `/linear:sync` now also asks before it writes the
+  PR link comment, so that cancelling leaves nothing behind. `/linear:work` now
+  checks an issue's status by its type in the team's workflow, so renamed
+  statuses get their warning.
+
 ## 2.3.8
 
 ### Patch Changes
