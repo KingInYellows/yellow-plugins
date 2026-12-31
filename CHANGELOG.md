@@ -15,6 +15,12 @@ and this project adheres to
 
 ## [2.1.50] - 2026-12-31
 
+### Added
+
+- **yellow-ruvector 2.1.6** adds `--done <lines>` to `queue-flush.sh finish`,
+  which keeps queued memories that were never tried. The memory manager does not
+  use it yet.
+
 ### Changed
 
 - **yellow-core 3.2.1** makes the delegation preview ask for the mode when a
@@ -30,18 +36,19 @@ and this project adheres to
 ### Fixed
 
 - **yellow-semgrep 4.2.15** no longer loses a save made while `/semgrep:fix`
-  sets your local edits aside. It keeps the edits out of the shared stash list
-  and restores them only in the worktree they came from. When they overlap the
-  fix, it leaves the file alone and tells you how to get them back. With Git
-  older than 2.38 it can't check for an overlap, so after a fix it keeps the
-  edits and gives you the command that restores them.
-- **yellow-cursor 0.3.2** keeps an unresolved launch reserved until its own run
-  settles it, so a follow-up, an archive or the cancel of another run can't free
-  its key for a second launch. A follow-up that reuses the key is refused before
-  it is sent.
+  sets your local edits aside. It keeps the edits out of the shared stash list,
+  prints the ID that `git stash apply` takes, and restores them only in the
+  worktree they came from. When they overlap the fix, it leaves the file alone
+  and tells you how to get them back. With Git older than 2.38 it can't check
+  for an overlap, so after a fix it keeps the edits and gives you the command
+  that restores them.
+- **yellow-cursor 0.3.2** keeps an unresolved launch reserved while a follow-up,
+  an archive or the cancel of another run goes on, so none of them can free its
+  key for a second launch. A follow-up that reuses the key is refused before it
+  is sent.
 - **yellow-review 4.3.4** no longer reports a pull request as ready in
-  `advisory` mode when its head changed during the check. The verdict is then
-  `unknown`; run the check again.
+  `advisory` mode when a check reads a different head than the one it started
+  with. Run the check again when it reports `head` as unknown.
 - **yellow-review 4.3.4** lets a reviewer lower the severity of an unscoped
   finding on a machine without Universal Ctags. Such a finding could block the
   pull request until someone dismissed it.
@@ -53,9 +60,6 @@ and this project adheres to
 - **yellow-debt 1.9.11** stops the todo backfill from setting a wrong priority
   or damaging a neighbouring field. It leaves a todo unchanged and reports it
   when its priority is missing and its severity is unknown.
-- **yellow-ruvector 2.1.6** adds `--done <lines>` to `queue-flush.sh finish`,
-  which keeps queued memories that were never tried. The memory manager does not
-  use it yet.
 
 ---
 
