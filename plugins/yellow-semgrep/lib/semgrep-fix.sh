@@ -99,14 +99,24 @@ forget() { git update-ref -d "$STASH_REF/$1" "$1"; }
 # Usage: message ENTRY. The raw message, which `git log` would re-encode.
 message() { git cat-file commit "$1" | sed '1,/^$/d'; }
 
-mounted() { df -P -- "$1" | awk 'NR == 2 { print $NF }'; }
+# Usage: same_mount A B. The mount point is all that follows the capacity (50% or
+# -), since it can contain spaces.
+same_mount() {
+  local at
+  at=$(df -P -- "$1" | sed -n '2s/^.* [0-9]*[%-]  *\//\//p') && [ -n "$at" ] \
+    && [ "$at" = "$(df -P -- "$2" | sed -n '2s/^.* [0-9]*[%-]  *\//\//p')" ]
+}
 
 # Usage: put_back ASIDE PATH. Never replaces a file that is there again, and
 # never moves into a directory that took its place.
 put_back() {
   [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
   mv -n -- "$1" "$2"
-  [ ! -e "$1" ]
+  [ -e "$1" ] && return 1
+  [ ! -d "$2" ] && return 0
+  # The directory appeared after the check above.
+  mv -n -- "$2/${1##*/}" "$1"
+  return 1
 }
 
 # Usage: late_save ASIDE BYTES. Names the file that was moved aside if an editor
@@ -165,7 +175,7 @@ stash() {
   # would go on writing to the deleted one. A hard link shows that it is the same.
   # Not every filesystem has hard links, so the mount point counts too.
   mkdir -p -- "${aside%/*}" \
-    && { { ln -- "$path" "$aside" 2>/dev/null && rm -f -- "$aside"; } || [ "$(mounted "$path")" = "$(mounted "${aside%/*}")" ]; } || {
+    && { { ln -- "$path" "$aside" 2>/dev/null && rm -f -- "$aside"; } || same_mount "$path" "${aside%/*}"; } || {
     forget "$entry"
     die 'the git directory is on another filesystem than the file, so the edits can not be set aside safely. Commit them first. Nothing was stashed.'
   }

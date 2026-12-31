@@ -292,6 +292,12 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [ "$(git rev-parse :src/app.py)" = "$blob" ]
 }
 
+@test "stash refuses a symbolic link" {
+  ln -sf ../other.py src/app.py
+  refused 'not a regular file' stash src/app.py
+  [ -z "$(saved)" ]
+}
+
 @test "the same edits stashed twice in one second keep both old files" {
   export GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'
   printf 'mine\n' >> src/app.py
@@ -301,6 +307,21 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
     [ "$output" = 'restored: yes' ]
   done
   [ "$(leftovers | wc -l)" -eq 2 ]
+}
+
+@test "a folder that appears during the rollback does not swallow the file" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  git_does checkout-index 'exit 1'
+  printf '#!/usr/bin/env bash\n[ "$1" != -n ] || mkdir src/app.py 2>/dev/null\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git" "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is there again'*"$(saved)"*"$(leftovers)"* ]]
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+  [ -z "$(ls src/app.py)" ]
 }
 
 @test "a file name that ends in a space comes back" {
@@ -315,8 +336,11 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
 @test "stash refuses when the git directory is on another filesystem" {
   printf 'mine\n' >> src/app.py
   printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ln"
-  printf '#!/usr/bin/env bash\nprintf "head\\nfs 1 1 1 1%%%% %%s\\n" "$3"\n' > "$BATS_TEST_TMPDIR/bin/df"
+  # Two mount points that end in the same word, then a df that fails.
+  printf '#!/usr/bin/env bash\ncase "$3" in *.git*) at="/mnt/git disk" ;; *) at="/mnt/work disk" ;; esac\nprintf "head\\nfs 1 1 1 1%%%% %%s\\n" "$at"\n' > "$BATS_TEST_TMPDIR/bin/df"
   chmod +x "$BATS_TEST_TMPDIR/bin/ln" "$BATS_TEST_TMPDIR/bin/df"
+  refused 'another filesystem' stash src/app.py
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/df"
   refused 'another filesystem' stash src/app.py
   [ -z "$(saved)$(leftovers)" ]
   # A filesystem without hard links is fine.
