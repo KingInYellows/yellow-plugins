@@ -101,8 +101,10 @@ message() { git cat-file commit "$1" | sed '1,/^$/d'; }
 
 mounted() { df -P -- "$1" | awk 'NR == 2 { print $NF }'; }
 
-# Usage: put_back ASIDE PATH. Never replaces a file that is there again.
+# Usage: put_back ASIDE PATH. Never replaces a file that is there again, and
+# never moves into a directory that took its place.
 put_back() {
+  [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
   mv -n -- "$1" "$2"
   [ ! -e "$1" ]
 }
@@ -114,19 +116,23 @@ late_save() {
   printf 'the file was saved again while the edits were set aside. That version is in %s' "$1"
 }
 
-# Usage: undo_stash ENTRY ASIDE PATH STAGED. For a stash that could not be finished.
+# Usage: undo_stash ENTRY ASIDE PATH STAGED. For a stash that could not be
+# finished. STAGED is the index entry (MODE,BLOB) if the edits were staged.
 undo_stash() {
+  local index=''
+  if [ -n "$4" ] && git --literal-pathspecs diff --cached --quiet "$1^1" -- "$3"; then
+    git update-index --cacheinfo "$4,$3" >&2 || index=' They may no longer be staged.'
+  fi
   if [ -e "$2" ] && ! put_back "$2" "$3"; then
-    printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git stash apply %s` restores them. The file they came from is %s\n' "$3" "$1" "$2" >&2
+    printf '[semgrep-fix] ERROR: %s is there again, so it was left as it is. The edits that were set aside are kept: `git stash apply %s` restores them.%s The file they came from is %s\n' "$3" "$1" "$index" "$2" >&2
     return
   fi
   forget "$1"
-  # Stage the edits again if they were staged before.
-  if [ -n "$4" ] && ! git --literal-pathspecs add -- "$3" >&2; then
-    printf '[semgrep-fix] ERROR: the file could not be cleaned. Its edits are all there, but they may no longer be staged. Nothing was stashed.\n' >&2
-    return
+  if [ -n "$index" ]; then
+    printf '[semgrep-fix] ERROR: the file could not be cleaned. Its edits are all there.%s Nothing was stashed.\n' "$index" >&2
+  else
+    printf '[semgrep-fix] ERROR: the file could not be cleaned. It was left as it is. Nothing was stashed.\n' >&2
   fi
-  printf '[semgrep-fix] ERROR: the file could not be cleaned. It was left as it is. Nothing was stashed.\n' >&2
 }
 
 stash() {
@@ -162,7 +168,8 @@ stash() {
     forget "$entry"
     die 'the git directory is on another filesystem than the file, so the edits can not be set aside safely. Commit them first. Nothing was stashed.'
   }
-  git --literal-pathspecs diff --cached --quiet "$head" -- "$path" || staged=yes
+  git --literal-pathspecs diff --cached --quiet "$head" -- "$path" \
+    || staged=$(git --literal-pathspecs ls-files -s -- "$path" | awk '{ print $1 "," $2 }')
   trap 'undo_stash "$entry" "$aside" "$path" "$staged"; exit 1' HUP INT TERM
   git --literal-pathspecs diff --quiet "$entry" -- "$path" \
     && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } \

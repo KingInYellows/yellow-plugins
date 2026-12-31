@@ -278,6 +278,29 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [ "$(tail -n 1 "$(leftovers)")" = late ]
 }
 
+@test "a save or a folder in the way of a stash does not unstage the edits" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  local blob
+  blob="$(git rev-parse :src/app.py)"
+  git_does checkout-index 'mkdir src/app.py'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'is there again'*"$(saved)"*"$(leftovers)"* ]]
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
+  [ "$(git rev-parse :src/app.py)" = "$blob" ]
+}
+
+@test "a file name that ends in a space comes back" {
+  cp src/app.py 'src/a ' && git add -A && git commit -qm more
+  printf 'mine\n' >> 'src/a '
+  run --separate-stderr fix stash 'src/a '
+  run --separate-stderr fix unstash "$(value stash)"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 'src/a ')" = mine ]
+}
+
 @test "stash refuses when the git directory is on another filesystem" {
   printf 'mine\n' >> src/app.py
   printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ln"
