@@ -80,18 +80,24 @@ verify MCP tool availability.
 
 ### Protecting local edits
 
-If `/semgrep:fix` offers to stash a dirty file, choose **Abort**. Save your
-work separately and retry with a clean target. Git shares the stash list
-across linked worktrees. The command currently uses a plain `git stash pop`,
-so another push while the fix waits for approval can change which entry it
-restores and removes.
+If the target file has uncommitted changes, `/semgrep:fix` offers to stash
+them. It saves that one file under a private ref, `refs/yellow-semgrep/<id>`,
+and restores it once. It never touches your own `git stash` list or other files.
+Staged changes to the file come back unstaged. If only part of the file is
+staged, the command stops and changes nothing.
 
-If a run already stashed your work, check the working tree and
-`git stash list --format='%H %gs'` before trying to recover it. Step 10 may
-already have restored it even if triage failed. If you can identify the
-missing edit, inspect `git stash show -p <full-object-id>` and apply it once
-in a clean checkout with `git stash apply <full-object-id>`. This leaves the
-stash intact. Stop if the entry is uncertain or the apply conflicts.
+If the command stops while your edits are still stashed, it prints the ID.
+`git stash apply <id>` restores them once the file is clean. After a session
+that ended early, `git for-each-ref refs/yellow-semgrep` lists the saved edits,
+which are not in `git stash list`. After you restore one by hand, remove it with
+`git update-ref -d refs/yellow-semgrep/<id>`.
+
+### What an approved fix does
+
+**Apply** covers more than the edit. After the rescan, the fix is committed to
+the current branch and submitted with your stacked-PR provider, which pushes
+the branch, can push other branches of its stack, and opens or updates their
+pull requests. Choose **Skip this finding** to keep everything local.
 
 ## Troubleshooting
 

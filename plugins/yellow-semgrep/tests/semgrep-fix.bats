@@ -65,6 +65,7 @@ refused() {
   clean
   [[ "$output" == *'--- a/src/app.py'*'+++ b/src/app.py'*'-eval(x)'*'+safe(x)'* ]]
   [ "$(value lines)" = 2 ]
+  [ "$(value branch)" = feature ]
   [ "$(tail -n 1 <<<"$output")" = '--- end fix-proposal ---' ]
   grep -q -- '--config r/python.eval --autofix --metrics off' "$SG_LOG"
 }
@@ -123,16 +124,124 @@ refused() {
   clean
 }
 
-@test "start warns about a shared stash and preserves dirty work and older entries" {
-  printf 'older\n' >> other.py
-  git stash push -q -- other.py
-  local older
-  older="$(git rev-parse refs/stash)"
+# Usage: other_stash TEXT: an entry that is not ours, as another worktree adds it.
+other_stash() {
+  printf '%s\n' "$1" >> other.py
+  git stash push -q -m "$1" -- other.py
+}
+
+saved() { git for-each-ref --format='%(refname:lstrip=2)' refs/yellow-semgrep; }
+
+@test "unstash restores the edits it is given only once, and never uses the shared list" {
+  other_stash older
   printf 'mine\n' >> src/app.py
-  refused 'uncommitted changes' start src/app.py
-  [[ "$output" == *'Abort'*'stash'*'worktrees'* ]]
-  [ "$(git rev-parse refs/stash)" = "$older" ]
-  [ "$(git status --porcelain)" = ' M src/app.py' ]
+  printf 'busy\n' > new.py
+  git add new.py
+  run --separate-stderr fix stash src/app.py
+  [ "$status" -eq 0 ]
+  local entry
+  entry="$(value stash)"
+  [ "$(saved)" = "$entry" ]
+  # Other staged work stays where it is.
+  [ "$(git status --porcelain)" = 'A  new.py' ]
+  other_stash newer
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+  [ "$(git status --porcelain)" = $'A  new.py\n M src/app.py' ]
+  [ -z "$(saved)" ]
+  git checkout -q -- src/app.py
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [[ "$output" == 'restored: no'* ]]
+  [ "$(git status --porcelain)" = 'A  new.py' ]
+  [ "$(git stash list --format=%gs)" = $'On feature: newer\nOn feature: older' ]
+}
+
+@test "unstash leaves another file alone that was staged before and changed since" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  printf 'first\n' >> other.py
+  git add other.py
+  run --separate-stderr fix stash src/app.py
+  local entry index
+  entry="$(value stash)"
+  [ "$(git diff --name-only HEAD "$entry")" = src/app.py ]
+  printf 'second\n' >> other.py
+  git add other.py
+  printf 'third\n' >> other.py
+  index="$(git ls-files -s other.py)"
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine' ]
+  [ "$(git ls-files -s other.py)" = "$index" ]
+  [ "$(tail -n 1 other.py)" = third ]
+}
+
+@test "stash refuses a staged version that the file itself does not hold" {
+  printf 'staged\n' >> src/app.py
+  git add src/app.py
+  local index
+  index="$(git ls-files -s src/app.py)"
+  # Once with more edits on top, once with the file back at HEAD.
+  printf 'more\n' >> src/app.py
+  refused 'staged version of the file differs' stash src/app.py
+  git show HEAD:src/app.py > src/app.py
+  refused 'staged version of the file differs' stash src/app.py
+  [ "$(git ls-files -s src/app.py)" = "$index" ]
+  [ -z "$(saved)" ]
+}
+
+@test "stash leaves a file alone that changes while it is saved" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v git)"
+  cat > "$BATS_TEST_TMPDIR/bin/git" <<GT
+#!/usr/bin/env bash
+[ "\$1" != update-ref ] || [ "\$2" = -d ] || echo newer >> src/app.py
+exec '$real' "\$@"
+GT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'changed while it was being saved'* ]]
+  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine\nnewer' ]
+  [ -z "$(saved)" ]
+}
+
+@test "unstash works after the approved fix is committed" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git show HEAD:src/app.py | sed 's/^a$/A/' > src/app.py
+  git commit -qam fixed
+  run --separate-stderr fix unstash "$entry"
+  [ "$status" -eq 0 ]
+  [ "$(cat src/app.py)" = $'A\neval(x)\nb\nmine' ]
+}
+
+@test "unstash keeps the edits when they do not apply, and refuses other stashes" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  printf 'newer\n' >> src/app.py
+  refused 'They are kept' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
+  git checkout -q -- src/app.py
+  other_stash foreign
+  run --separate-stderr fix unstash "$(git rev-parse refs/stash)"
+  [[ "$output" == 'restored: no'* ]]
+  refused 'invalid stash id' unstash 'stash@{0}'
+  refused 'no changes to stash' stash src/app.py
+  refused 'does not track' stash nothere.py
+  refused 'relative to the repository root' stash ../x
+  printf 'x\n' > new.py && git add new.py
+  refused 'never committed' stash new.py
+  [ "$(git stash list | wc -l)" -eq 1 ] && [ -f new.py ]
 }
 
 @test "start refuses a dirty, untracked, linked or outside file" {
@@ -382,5 +491,7 @@ commit() { fix commit "$PLAN" "$1" 123 python.eval high autofix "${2:-pass}"; }
   local text
   text="$(cat "$BATS_TEST_DIRNAME/../commands/semgrep/fix.md")"
   [[ "$text" == *"semgrep-fix.sh\" commit '<plan>'"* ]]
-  ! grep -Eq '^(git commit|git add|gt )' <<<"$text" || false
+  ! grep -Eq '^(git commit|git add|git stash|git --literal-pathspecs stash|gt )' <<<"$text" || false
+  # The question names the push, not only the edit (CLAUDE-569).
+  [[ "$(tr -s '\n ' ' ' <<<"$text")" == *'"Apply this fix to `{path}`, commit it to `{branch}` and push the stack?"'* ]]
 }

@@ -97,9 +97,8 @@ the output above, both written as literals in the call, and bind `landed` from
 the `landed=` line it prints.
 
 - **If PR exists:** Check the comments fetched in Step 3 for an existing PR link
-  comment matching this PR URL. If already linked, skip. Otherwise, add via
-  `mcp__plugin_yellow-linear_linear__save_comment`, passing the issue `id` as
-  `issueId` and this text as `body`:
+  comment matching this PR URL. If already linked, no comment is needed.
+  Otherwise prepare this comment, but write nothing yet. Step 5 decides:
   ```
   PR linked: [PR Title](PR URL) — State: open/merged/closed
   ```
@@ -107,7 +106,7 @@ the `landed=` line it prints.
 - **If no PR:** Note that no PR exists yet. Suggest creating one via the
   active stacked-PR provider (see `/stack:status`).
 
-### Step 5: Update Issue Status
+### Step 5: Link the PR and Update Issue Status
 
 Query valid workflow statuses via
 `mcp__plugin_yellow-linear_linear__list_issue_statuses` for the issue's team.
@@ -130,7 +129,7 @@ Determine the appropriate status transition:
   "Updated <ISSUE-ID> to <status>." No confirmation needed. If `--after-submit`
   is set but no PR exists, fall back to `AskUserQuestion` (treat as manual
   invocation). If invoked manually (no `--after-submit`), present the suggestion
-  via `AskUserQuestion` as before for consistency with user expectations.
+  via `AskUserQuestion`.
 - **Tier 2 transitions** (`→ Done`, `→ Cancelled`, `→ Backlog`): Always present
   via `AskUserQuestion` and require explicit confirmation, regardless of
   invocation context.
@@ -138,8 +137,19 @@ Determine the appropriate status transition:
 If the issue is already in the suggested target status (e.g., already "In
 Review" when suggesting "In Review"), skip the transition silently.
 
-Apply via `save_issue` (pass the issue `id` and the new status `id` as
-`state`) only after the appropriate tier check passes.
+**One question covers every write.** When a transition needs `AskUserQuestion`
+and Step 4 prepared a comment, name both in the question and offer
+[Link PR and move to <status>], [Link PR only], [Move to <status> only] and
+[Cancel]. On Cancel, a dismissed question or an unclear answer, write nothing:
+no comment and no status. When no question is needed, because the transition is
+auto-applied or there is none to make, add the comment without asking.
+
+Then write what was settled, in this order:
+
+1. The comment, via `mcp__plugin_yellow-linear_linear__save_comment`, with the
+   issue `id` as `issueId` and the prepared text as `body`.
+2. The status, via `save_issue`, with the issue `id` and the new status `id` as
+   `state`.
 
 **Note:** When invoked programmatically from `/flow:work` after PR
 submission (via Skill tool), the caller passes `--after-submit` to enable Tier 1

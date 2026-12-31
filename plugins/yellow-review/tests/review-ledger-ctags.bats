@@ -13,7 +13,7 @@ setup() {
   cat >"$BATS_TEST_TMPDIR/bin/ctags" <<'STUB'
 #!/bin/sh
 probe() {
-  printf '%s\n' "$1"
+  [ "$1" = silent ] || printf '%s\n' "$1"
   case "$2" in
     ok) return 0 ;;
     fail)
@@ -323,6 +323,62 @@ seed_verified_site() {
   done
   # A successful empty lookup is distinct from failure.
   CTAGS_EXTRACT_MODE=empty observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 0'
+}
+
+@test "without a ctags command, only a verified scope keeps the higher severity" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head verified unscoped
+  head=$(commit_all nested)
+  # Hide every ctags, also one that the host has installed.
+  without_ctags() {
+    (
+      command() { case "$*" in '-v ctags') return 1 ;; *) builtin command "$@" ;; esac; }
+      export -f command
+      rm -f "$BATS_TEST_TMPDIR/bin/ctags"
+      observe "$@"
+    )
+  }
+  verified=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","severity":"P1"}')
+  unscoped=$(finding n.py 1 '{"scope":"Admin.other","queue":"residual","severity":"P1","title":"another"}')
+  observe "$head" "[$verified,$unscoped]" | jq -e '.new == 2'
+  fold | jq -e '[.findings[].obs.scope_status] | sort == ["unscoped","verified"]'
+  without_ctags "$head" "[$(jq -c '.severity = "P3"' <<< "$verified"),$(jq -c '.severity = "P3"' <<< "$unscoped")]" \
+    | jq -e '.merged == 2'
+  fold | jq -e '[.findings[].obs | [.scope_status, .severity]] | sort == [["unscoped","P3"],["verified","P1"]]'
+}
+
+@test "a ctags that is not Universal Ctags cannot hold up an unscoped severity" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head blocker minor mode
+  head=$(commit_all nested)
+  blocker=$(finding n.py 1 '{"scope":"Admin.other","queue":"residual","severity":"P1"}')
+  minor=$(jq -c '.severity = "P3"' <<< "$blocker")
+  # An outage keeps the blocker, whether or not the banner got out.
+  for mode in fail stall; do
+    observe "$head" "[$blocker]" >/dev/null
+    CTAGS_VERSION_MODE=$mode RL_CTAGS_TIMEOUT=0.5 observe "$head" "[$minor]" | jq -e '.merged == 1'
+    fold | jq -e '.merge_blocking == 1'
+  done
+  observe "$head" "[$blocker]" >/dev/null
+  CTAGS_FIELD=none CTAGS_FIELDS_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
+  CTAGS_BANNER=silent CTAGS_VERSION_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
+  # Exuberant Ctags has another banner. BSD ctags exits with a usage error.
+  for mode in 'Exuberant Ctags 5.8:ok' 'usage: ctags [-BFTaduwvx]:fail'; do
+    observe "$head" "[$blocker]" >/dev/null
+    fold | jq -e '.merge_blocking == 1'
+    CTAGS_BANNER=${mode%:*} CTAGS_VERSION_MODE=${mode##*:} observe "$head" "[$minor]" | jq -e '.merged == 1'
+    fold | jq -e '.merge_blocking == 0'
+  done
+  # Without timeout or gtimeout, no lookup can ever run.
+  observe "$head" "[$blocker]" >/dev/null
+  (
+    command() { case "$*" in '-v timeout' | '-v gtimeout') return 1 ;; *) builtin command "$@" ;; esac; }
+    export -f command
+    observe "$head" "[$minor]" | jq -e '.merged == 1'
+  )
   fold | jq -e '.merge_blocking == 0'
 }
 

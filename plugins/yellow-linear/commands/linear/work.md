@@ -74,12 +74,19 @@ For each resolved issue ID:
 2. **Sanitize the `get_issue` response immediately** (see "Remote Content
    Sanitization" in `linear-workflows`). Discard the raw payload; keep only
    the sanitized copy for every later step in this command.
-3. Check current status on the **sanitized** issue fields:
-   - **Done or Cancelled:** Warn "Issue appears already handled" — confirm via
-     `AskUserQuestion` or abort.
-   - **In Review:** Warn "Issue already has a PR in review" — confirm or abort.
-   - **In Progress (assigned to someone else):** Warn "Issue is in progress and
-     assigned to [name]" — confirm or abort.
+3. Call `mcp__plugin_yellow-linear_linear__list_issue_statuses` once per team
+   among the issues and sanitize the response immediately. Teams rename their
+   statuses, so find the issue's current status in that list and judge it by its
+   `type`, never by a fixed name:
+   - **`completed`, `canceled` or `duplicate`:** Warn "Issue appears already
+     handled" — confirm via `AskUserQuestion` or abort.
+   - **`started`, but not named "In Progress":** Warn "Issue is in <status> and
+     may already have a PR in review", and name the assignee if it is someone
+     else — confirm or abort.
+   - **In Progress, assigned to someone else:** Warn "Issue is in
+     progress and assigned to [name]" — confirm or abort.
+   - **Status or type not found, or the list call failed:** Say that the status
+     could not be checked, show its name if known — confirm or abort.
 
 If any issue fails validation, report the error and stop the entire batch
 before continuing to Step 3.
@@ -219,18 +226,21 @@ Present options via `AskUserQuestion`:
 
 Transition issue(s) to "In Progress" (Tier 1 — auto-apply, safe transition):
 
-1. **H1 re-fetch:** Call `mcp__plugin_yellow-linear_linear__get_issue`,
-   sanitize the response immediately (discard the raw payload), and check
-   current status on the sanitized copy. If status has changed since Step 2 (e.g., moved to "In
-   Review" or "Done" by another team member), report the new status and skip.
-2. If the issue is already In Progress, skip silently.
-3. Call `mcp__plugin_yellow-linear_linear__list_issue_statuses` for the issue's
-   team and sanitize the response immediately. Status names are remote text.
-4. Find the status whose `type` is `started` (In Progress equivalent) in the
-   sanitized list, and pass only its `id` to `save_issue`.
+1. Call `mcp__plugin_yellow-linear_linear__list_issue_statuses` again for each
+   team and sanitize the response. Status names are remote text and can change.
+2. The team's In Progress status is the one of `type` `started` that is named
+   "In Progress". If none is, ask via `AskUserQuestion` which `started` status
+   means active work. Never guess it from the names: "QA" is not active work.
+   Without a clear answer, skip the status update.
+3. **H1 re-fetch**, after any question and right before the write: Call
+   `mcp__plugin_yellow-linear_linear__get_issue`, sanitize the response
+   immediately (discard the raw payload), and check the sanitized copy. If the
+   status or the team changed since Step 2 (e.g., moved to "In Review" or "Done"
+   by another team member), report the new status and skip.
+4. If the issue already has the chosen status, skip silently.
 5. Call `mcp__plugin_yellow-linear_linear__save_issue` for each issue, passing
-   the issue `id` and the new status `id` as `state`.
-6. Report: "Updated <ISSUE-ID> to In Progress."
+   the issue `id` and only the `id` of the chosen status as `state`.
+6. Report "Updated <ISSUE-ID> to <status>." with the name of the status set.
 
 ### Step 7: Invoke Selected Command
 
@@ -265,8 +275,8 @@ Based on user's choice in Step 5:
 - **Remote content sanitization:** Credential redaction runs on every MCP
   response immediately after fetch — including `list_teams` and `list_cycles` in
   Step 1 before `AskUserQuestion`, Step 3 display, Step 4 worktree writes, the
-  Step 6 H1 `get_issue` re-fetch, and Step 6 `list_issue_statuses` before
-  `save_issue`. Only sanitized copies are used downstream.
+  Step 6 H1 `get_issue` re-fetch, and Step 2 `list_issue_statuses` before any
+  status check or `save_issue`. Only sanitized copies are used downstream.
 - **Brainstorm doc isolation:** Every Linear-derived value (titles, status,
   assignee, labels, description, acceptance criteria, comments,
   cross-references) is wrapped in per-run nonce `--- begin/end ---`
