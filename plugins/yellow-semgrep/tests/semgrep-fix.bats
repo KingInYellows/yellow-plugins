@@ -264,6 +264,73 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [ -z "$(saved)$(leftovers)" ]
 }
 
+@test "stash names the earlier version when the file is saved twice" {
+  printf 'mine\n' >> src/app.py
+  local real
+  real="$(command -v mv)"
+  printf '#!/usr/bin/env bash\n%s "$@" || exit\n[ "$1" = -n ] || { echo late >> "$3"; echo newer > src/app.py; }\n' "$real" > "$BATS_TEST_TMPDIR/bin/mv"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/mv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"saved twice"*"$(leftovers)"* ]]
+  [ "$(cat src/app.py)" = newer ]
+  [ "$(tail -n 1 "$(leftovers)")" = late ]
+}
+
+@test "stash refuses when the git directory is on another filesystem" {
+  printf 'mine\n' >> src/app.py
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ln"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ln"
+  refused 'another filesystem' stash src/app.py
+  [ -z "$(saved)$(leftovers)" ]
+}
+
+@test "edits outside the sparse checkout are never lost" {
+  mkdir docs && echo doc > docs/a && git add docs && git commit -qm docs
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git sparse-checkout set docs
+  # With the file there again, Git removes it instead of restoring the edits.
+  mkdir -p src && git show HEAD:src/app.py > src/app.py && chmod 755 src/app.py
+  git update-index --no-skip-worktree src/app.py
+  run fix unstash "$entry"
+  [ "$status" -eq 1 ]
+  [ "$(saved)" = "$entry" ]
+  [[ "$output" == *'sparse checkout'* ]]
+  git sparse-checkout disable && git checkout -q -- src/app.py
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 src/app.py)" = mine ]
+}
+
+@test "a stash that fails leaves staged edits staged" {
+  printf 'mine\n' >> src/app.py
+  git add src/app.py
+  git_does checkout-index 'exit 1'
+  run fix stash src/app.py
+  rm "$BATS_TEST_TMPDIR/bin/git"
+  [ "$status" -eq 1 ]
+  [ "$(git status --porcelain)" = 'M  src/app.py' ]
+}
+
+@test "without git merge-tree, unstash restores only onto an unchanged file" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  git_does merge-tree 'exit 129'
+  refused 'needs Git 2.38' unstash "$entry"
+  clean
+  git reset -q --hard HEAD^
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+}
+
 @test "a stash stopped halfway puts the file back" {
   printf 'mine\n' >> src/app.py
   # The script is the parent of the stand-in for git.
