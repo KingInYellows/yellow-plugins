@@ -89,7 +89,8 @@ staged, the command stops and changes nothing.
 If your edits overlap the fix, the command leaves the file as it is, keeps your
 edits and tells you their ID. The edits are restored only in the worktree that
 saved them. If your editor still wrote to the old file in the meantime, the
-command tells you where that version is.
+command tells you where that version is. The old files stay in the
+`yellow-semgrep` folder of the git directory until you delete them.
 
 With Git older than 2.38 the command can't check for an overlap. After a fix it
 then keeps your edits and gives you the command that restores them. It can't

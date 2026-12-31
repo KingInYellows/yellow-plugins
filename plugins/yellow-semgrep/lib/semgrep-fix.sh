@@ -102,11 +102,11 @@ put_back() {
   [ ! -e "$1" ]
 }
 
-# Usage: late_save ENTRY ASIDE PATH. Names the file that was moved aside if an
-# editor that still had it open wrote to it afterwards.
+# Usage: late_save ASIDE BYTES. Names the file that was moved aside if an editor
+# that still had it open wrote to it afterwards.
 late_save() {
-  [ -e "$2" ] && [ "$(git hash-object --path="$3" -- "$2")" != "$(git rev-parse "$1:$3")" ] || return 0
-  printf 'the file was saved again while the edits were set aside. That version is in %s' "$2"
+  [ -e "$1" ] && [ "$(bytes "$1")" != "$2" ] || return 0
+  printf 'the file was saved again while the edits were set aside. That version is in %s' "$1"
 }
 
 # Usage: undo_stash ENTRY ASIDE PATH STAGED. For a stash that could not be finished.
@@ -132,6 +132,7 @@ stash() {
   # The entry holds one version, so a second one must not get lost.
   git --literal-pathspecs diff --cached --quiet HEAD -- "$path" || git --literal-pathspecs diff --quiet -- "$path" \
     || die 'the staged version of the file differs from the file itself. Stage or unstage all of it first. Nothing was stashed.'
+  before=$(bytes "$path") || die 'cannot read the file. Nothing was stashed.'
   dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
   tree=$(export GIT_INDEX_FILE="$dir/index" && git read-tree "$head" && git update-index --add --remove -- "$path" && git write-tree) || tree=''
   rm -rf -- "$dir"
@@ -139,11 +140,11 @@ stash() {
   [ "$tree" != "$(git rev-parse "$head^{tree}")" ] || die 'the file has no changes to stash'
   # `git stash apply` expects a second parent, for the index.
   { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
-    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree") \
+    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree"$'\n'"$before") \
     && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
   # Someone may have saved the file again in the meantime. Move it aside before
   # the last look, so that a save can't come between the look and the cleaning.
-  # It stays there until unstash, because an editor can still have it open.
+  # It is never deleted, because an editor can still have it open.
   aside="$worktree/yellow-semgrep/$entry"
   # A move to another filesystem is a copy, and an editor that has the file open
   # would go on writing to the deleted one. A hard link shows that it is the same.
@@ -153,8 +154,7 @@ stash() {
   }
   git --literal-pathspecs diff --cached --quiet "$head" -- "$path" || staged=yes
   trap 'undo_stash "$entry" "$aside" "$path" "$staged"; exit 1' HUP INT TERM
-  before=$(bytes "$path") \
-    && git --literal-pathspecs diff --quiet "$entry" -- "$path" \
+  git --literal-pathspecs diff --quiet "$entry" -- "$path" \
     && { git --literal-pathspecs diff --cached --quiet "$entry" -- "$path" || git --literal-pathspecs diff --cached --quiet "$head" -- "$path"; } \
     && mv -- "$path" "$aside" || {
     forget "$entry"
@@ -176,22 +176,26 @@ stash() {
 }
 
 unstash() {
-  local entry="$1" path tree ours worktree aside late
+  local entry="$1" path tree ours worktree aside before late
   [[ "$entry" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'invalid stash id'
   git rev-parse --verify --quiet "$STASH_REF/$entry" >/dev/null || {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
     return 0
   }
-  worktree=$(git rev-parse --absolute-git-dir) && [ "$(git log -1 --format=%b "$entry")" = "$worktree" ] \
+  worktree=$(git rev-parse --absolute-git-dir) && before=$(git log -1 --format=%b "$entry") && [ "${before%%$'\n'*}" = "$worktree" ] \
     || die "these edits were saved in another worktree. They are kept. Run this there, or \`git stash apply $entry\` to restore them here."
   path=$(git log -1 --format=%s "$entry")
   path="${path#yellow-semgrep-fix: }"
+  before="${before##*$'\n'}"
+  # Git would follow a rename and restore the edits into the other file.
+  git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 \
+    || die "git no longer tracks $path. The edits are kept. \`git stash apply $entry\` restores them, into the new file if it was renamed."
   # Edits that overlap the fix would leave conflict markers and an unmerged
   # index, which also stops the next commit. Try the same merge without writing
   # it: Git merges into the staged version. With no change since the stash there
   # is nothing to overlap.
   aside="$worktree/yellow-semgrep/$entry"
-  late=$(late_save "$entry" "$aside" "$path")
+  late=$(late_save "$aside" "$before")
   git --literal-pathspecs diff --cached --quiet "$entry^1" -- "$path" || {
     tree=$(git write-tree) && ours=$(git commit-tree "$tree" -p "$entry^1" -m "index before unstash") \
       || die 'cannot read the staged version. The edits are kept.'
@@ -209,8 +213,8 @@ unstash() {
   printf 'restored: yes\n'
   forget "$entry" >&2 \
     || printf 'kept: the edits are restored, but %s/%s could not be deleted\n' "$STASH_REF" "$entry"
-  late=$(late_save "$entry" "$aside" "$path")
-  if [ -n "$late" ]; then printf 'kept: %s\n' "$late"; else rm -f -- "$aside"; fi
+  late=$(late_save "$aside" "$before")
+  [ -z "$late" ] || printf 'kept: %s\n' "$late"
 }
 
 start() {

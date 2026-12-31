@@ -383,7 +383,8 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   run --separate-stderr fix unstash "$entry"
   [ "$output" = 'restored: yes' ]
   [ "$(tail -n 1 src/app.py)" = mine ]
-  [ -z "$(leftovers)" ]
+  # The old file is kept: an editor may still write to it.
+  [ "$(tail -n 1 "$(leftovers)")" = mine ]
 }
 
 @test "unstash leaves the file and the index alone when the staged version overlaps or is gone" {
@@ -397,8 +398,22 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   refused 'overlap the current version of src/app.py' unstash "$entry"
   [ "$(git ls-files -s)" = "$before" ]
   git rm -q --cached src/app.py
-  refused 'overlap the current version of src/app.py' unstash "$entry"
+  refused 'no longer tracks src/app.py' unstash "$entry"
   [ "$(git ls-files -s)" = "$(git ls-files -s other.py)" ]
+  [ "$(saved)" = "$entry" ]
+}
+
+@test "unstash does not follow a rename into another file" {
+  seq 20 > src/app.py && git commit -qam longer
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  git mv src/app.py src/new.py
+  run fix unstash "$entry"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'no longer tracks src/app.py'* ]]
+  [ "$(git status --porcelain)" = 'R  src/app.py -> src/new.py' ]
   [ "$(saved)" = "$entry" ]
 }
 
