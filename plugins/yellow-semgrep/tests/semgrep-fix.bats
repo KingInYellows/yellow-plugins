@@ -292,6 +292,17 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [ "$(git rev-parse :src/app.py)" = "$blob" ]
 }
 
+@test "the same edits stashed twice in one second keep both old files" {
+  export GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'
+  printf 'mine\n' >> src/app.py
+  for _ in 1 2; do
+    run --separate-stderr fix stash src/app.py
+    run --separate-stderr fix unstash "$(value stash)"
+    [ "$output" = 'restored: yes' ]
+  done
+  [ "$(leftovers | wc -l)" -eq 2 ]
+}
+
 @test "a file name that ends in a space comes back" {
   cp src/app.py 'src/a ' && git add -A && git commit -qm more
   printf 'mine\n' >> 'src/a '

@@ -153,8 +153,9 @@ stash() {
   [ -n "$tree" ] || die 'git could not read the edits. Nothing was stashed.'
   [ "$tree" != "$(git rev-parse "$head^{tree}")" ] || die 'the file has no changes to stash'
   # `git stash apply` expects a second parent, for the index.
+  # The random folder name makes the ID unique, also within one second.
   { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
-    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree"$'\n'"$before") \
+    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree"$'\n'"$before"$'\n'"${dir##*/}") \
     && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
   # Someone may have saved the file again in the meantime. Move it aside before
   # the last look, so that a save can't come between the look and the cleaning.
