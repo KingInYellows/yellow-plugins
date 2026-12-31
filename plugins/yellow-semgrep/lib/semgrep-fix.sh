@@ -94,6 +94,10 @@ good_path() {
 # Linked worktrees share this ref too, so the entry names the one it came from.
 STASH_REF='refs/yellow-semgrep'
 
+# This worktree, as a hash: Git rewrites a message that is not UTF-8, and a path
+# does not have to be.
+this_worktree() { git rev-parse --absolute-git-dir | git hash-object --stdin; }
+
 forget() { git update-ref -d "$STASH_REF/$1" "$1"; }
 
 # Usage: message ENTRY. The raw message, which `git log` would re-encode.
@@ -165,7 +169,7 @@ stash() {
   # `git stash apply` expects a second parent, for the index.
   # The random folder name makes the ID unique, also within one second.
   { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
-    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$worktree"$'\n'"$before"$'\n'"${dir##*/}") \
+    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path" -m "$(this_worktree)"$'\n'"$before"$'\n'"${dir##*/}") \
     && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
   # Someone may have saved the file again in the meantime. Move it aside before
   # the last look, so that a save can't come between the look and the cleaning.
@@ -210,9 +214,10 @@ unstash() {
     printf 'restored: no, nothing is saved under this ID. If the edits are missing, try `git stash apply %s`.\n' "$entry"
     return 0
   }
-  worktree=$(git rev-parse --absolute-git-dir) && [ "$(message "$entry" | sed -n 3p)" = "$worktree" ] \
+  worktree=$(git rev-parse --absolute-git-dir) && [ "$(message "$entry" | sed -n 3p)" = "$(this_worktree)" ] \
     || die "these edits were saved in another worktree. They are kept. Run this there, or \`git stash apply $entry\` to restore them here."
-  path=$(message "$entry" | sed -n 's/^yellow-semgrep-fix: //p;1q')
+  # The entry changes one file. -z gives its name as it is.
+  path=$(git diff-tree -r --name-only -z "$entry^1" "$entry" | tr -d '\0') && [ -n "$path" ] || die 'cannot read the entry. The edits are kept.'
   before=$(message "$entry" | sed -n 4p)
   aside="$worktree/yellow-semgrep/$entry"
   late=$(late_save "$aside" "$before")
@@ -237,6 +242,10 @@ unstash() {
     || die "the stashed edits did not apply cleanly. They are kept. Check \`git status\`. Once the file is clean, \`git stash apply $entry\` tries again.${late:+ Also, $late.}"
   # Outside the sparse checkout, Git can report success and remove the file.
   [ -f "$path" ] || die "Git removed $path, which is outside your sparse checkout, instead of restoring the edits. They are kept. Add its folder with \`git sparse-checkout add\`, restore the committed file, then run \`git stash apply $entry\`.${late:+ Also, $late.}"
+  # A merge driver can report success and drop the edits.
+  if git --literal-pathspecs diff --quiet -- "$path" && ! git --literal-pathspecs diff --quiet "$entry" -- "$path"; then
+    die "restoring the edits changed nothing in $path. Either it already has them, or a merge driver dropped them. They are kept. \`git show $entry:$path\` shows the file with the edits.${late:+ Also, $late.}"
+  fi
   printf 'restored: yes\n'
   forget "$entry" >&2 \
     || printf 'kept: the edits are restored, but %s/%s could not be deleted\n' "$STASH_REF" "$entry"

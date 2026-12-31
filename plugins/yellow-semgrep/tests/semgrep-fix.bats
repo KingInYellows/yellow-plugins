@@ -491,6 +491,47 @@ leftovers() { find .git/yellow-semgrep -type f 2>/dev/null || true; }
   [ "$(tail -n 1 'src/é.py')" = mine ]
 }
 
+@test "unstash restores edits where the repository or file name is not UTF-8" {
+  local dir="$BATS_TEST_TMPDIR/"$'r\xe9po' file=$'src/\xe9.py' entry
+  mv "$BATS_TEST_TMPDIR/repo" "$dir" 2>/dev/null || skip 'the filesystem takes only UTF-8 names'
+  cd "$dir"
+  git mv src/app.py "$file" && git commit -qm rename
+  printf 'mine\n' >> "$file"
+  run --separate-stderr fix stash "$file"
+  [ "$status" -eq 0 ]
+  entry="$(value stash)"
+  clean
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ "$(tail -n 1 "$file")" = mine ]
+}
+
+@test "unstash keeps edits that a merge driver drops" {
+  git config merge.ours.driver true
+  echo '*.py merge=ours' > .git/info/attributes
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  sed 's/^a$/A/' src/app.py > "$TMPDIR/x" && cat "$TMPDIR/x" > src/app.py
+  git commit -qam fixed
+  refused 'changed nothing in src/app.py' unstash "$entry"
+  [ "$(saved)" = "$entry" ]
+  [ "$(git show "$entry:src/app.py" | tail -n 1)" = mine ]
+}
+
+@test "unstash is done when the committed fix already is the stashed version" {
+  printf 'mine\n' >> src/app.py
+  run --separate-stderr fix stash src/app.py
+  local entry
+  entry="$(value stash)"
+  printf 'mine\n' >> src/app.py
+  git commit -qam same
+  run --separate-stderr fix unstash "$entry"
+  [ "$output" = 'restored: yes' ]
+  [ -z "$(saved)" ]
+}
+
 @test "unstash follows the merge attributes of the file" {
   printf '*.py -merge\n' > .gitattributes
   git add .gitattributes && git commit -qm attributes
