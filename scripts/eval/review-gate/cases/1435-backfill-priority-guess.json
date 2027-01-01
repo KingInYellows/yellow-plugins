@@ -1,0 +1,24 @@
+{
+  "id": "1435-backfill-priority-guess",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 1435,
+  "base": "85056c4af8b80437abe0e4b1ace51f1e9b43cb9f",
+  "head": "e0f0af615bf392dfed5db8bec92e97b4ff104740",
+  "lane": "correctness",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-debt/lib/validate.sh",
+      "line": 493,
+      "match": [
+        "severity",
+        "unrecogni[sz]ed|unknown|invalid|unsupported|capitali[sz]|case.?(?:sensitiv|insensitiv|fold)|(?:mixed|upper|lower|title|letter).?case|unmapped|not (?:a )?(?:known|recogni[sz]ed|valid)",
+        "priorit|\\bp[1-4]\\b"
+      ]
+    }
+  ],
+  "source": "fixed after merge by #2331 (ffbb2b46, CLAUDE-565)",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-31",
+  "notes": "A present but unknown or capitalized severity falls back to the file name severity, so Critical in a -low- file gets p4. This PR was a control until the 2026-12-30 run reported it. That run also reported real bugs at lines 492 and 517, which are not golden entries."
+}
